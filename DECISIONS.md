@@ -36,3 +36,9 @@ here.
   voxel results hold only 5 Lan tasks, so a voxel run for the other 3 is needed.
 - **ToM figures show 3 tasks for now:** emotion inference (8 models), moral norms (5) and social appropriateness (5).
   The other 3 ToM tasks have circuits in only 1 or 2 models, which allows no error bar and no test against random.
+- **The Moth voxel source is now the 8-task run** (`moth_voxel_encode_lan8`), so voxel figures can show all 8 Lan
+  tasks. The rerun reproduces the old 5-task results within 7.5e-9 at the region-mean level that figures and goldens
+  use. Per voxel the two runs differ by up to 1.65e-5, because the voxel encoder predicts in float32 on the GPU.
+  Adding 3 tasks enlarges the BH-FDR test family of the voxel figure, so its FDR star counts drop (langloc 14 to 12,
+  hypernymy 2 to 1). Uncorrected counts are unchanged.
+- **All goldens are frozen.** C4 Moth (t-test) and S2 Moth (phys) finished, so no scope row is pending.

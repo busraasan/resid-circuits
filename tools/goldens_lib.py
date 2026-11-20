@@ -27,7 +27,7 @@ ALPHA = 0.05
 SOURCES = {
     "moth_roi_lan": ("encoding_moth", "moth_roi"),
     "tuckute_roi_lan": ("encoding", "tuckute_roi"),
-    "moth_voxel_lan": ("moth_voxel_encode", "moth_voxel"),
+    "moth_voxel_lan": ("moth_voxel_encode_lan8", "moth_voxel"),
     "moth_roi_sem": ("encoding_moth_sem", "moth_roi"),
     "tuckute_roi_sem": ("encoding_sem", "tuckute_roi"),
     "moth_voxel_sem": ("moth_voxel_encode_sem", "moth_voxel"),
