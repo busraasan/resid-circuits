@@ -42,3 +42,10 @@ here.
   Adding 3 tasks enlarges the BH-FDR test family of the voxel figure, so its FDR star counts drop (langloc 14 to 12,
   hypernymy 2 to 1). Uncorrected counts are unchanged.
 - **All goldens are frozen.** C4 Moth (t-test) and S2 Moth (phys) finished, so no scope row is pending.
+- **Figures are tracked by config, not by file.** One figure = one config committed under `configs/` and listed in
+  `paper/figures.yaml`. It renders only to `<results>/figures/<config stem>/`, overwritten, with a `manifest.json`
+  (config and its hash, code commit, input file hashes, golden status, the figure's description). `figures describe`
+  shows regions, tasks and models per task before rendering, and `figures check` fails on orphan and stale folders.
+  The old repo grew 15 variants of one figure family across 7 figure folders.
+- **Repo rules live in `CLAUDE.md` with what enforces each one.** A rule that keeps being broken gets a check, not
+  more text.
