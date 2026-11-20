@@ -36,11 +36,6 @@ class InvalidConfigs(unittest.TestCase):
     def test_moth_wholebrain(self):
         self.assert_rejected("dataset: moth\nresolution: roi\naggregation: wholebrain\n" + BASE, "ALLOWED_DATA")
 
-    def test_ttest_sem(self):
-        self.assert_rejected(
-            "dataset: moth\nresolution: roi\ntask_selection: ttest\ntask_set: sem\n", "ttest-only-lan"
-        )
-
     def test_unknown_model(self):
         self.assert_rejected("dataset: moth\nresolution: roi\nmodels: [gpt2-small]\n" + BASE, "models-in-registry")
 
@@ -53,6 +48,17 @@ class InvalidConfigs(unittest.TestCase):
     def test_direct_construction_is_validated(self):
         with self.assertRaisesRegex(ValueError, "ALLOWED_DATA"):
             Config("tuckute", "voxel", "group", "attribution", "lan", (0.0625,), "none", ("gpt2-xl",))
+
+
+class ValidConfigs(unittest.TestCase):
+    def test_ttest_with_any_task_set(self):
+        for task_set in ("lan", "sem", "tom", "phys"):
+            cfg = load_config(write_yaml(f"dataset: moth\nresolution: roi\ntask_selection: ttest\ntask_set: {task_set}\n"))
+            self.assertEqual(cfg.task_set, task_set)
+
+    def test_voxel_accepts_every_size(self):
+        cfg = load_config(write_yaml("dataset: moth\nresolution: voxel\npercents: [1, 5]\n" + BASE))
+        self.assertEqual(cfg.percents, (1.0, 5.0))
 
 
 class Defaults(unittest.TestCase):

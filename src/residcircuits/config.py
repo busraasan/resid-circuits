@@ -78,8 +78,6 @@ class Config:
                 f"ALLOWED_DATA: (dataset, resolution, aggregation) = {tuple(map(str, data))} has no data; "
                 f"allowed: {sorted(tuple(map(str, d)) for d in ALLOWED_DATA)}"
             )
-        if self.task_selection == TaskSelection.ttest and self.task_set != TaskSet.lan:
-            raise ValueError(f"ttest-only-lan: task_selection=ttest exists only for task_set=lan, got {self.task_set}")
         if unknown := [m for m in self.models if m not in MODELS]:
             raise ValueError(f"models-in-registry: unknown models {unknown}; known: {list(MODELS)}")
         if bad := [p for p in self.percents if p not in PERCENTS]:
