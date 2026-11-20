@@ -1,0 +1,103 @@
+import ast
+import os
+import tempfile
+import unittest
+from pathlib import Path
+
+from residcircuits.config import Config, load_config
+from residcircuits.paths import load_paths
+from residcircuits.registry import MODELS, PERCENTS, k_of
+
+REPO = Path(__file__).resolve().parents[1]
+PATHS_FILE = Path(os.environ.get("RC_PATHS") or REPO / "paths.yaml")
+
+
+def write_yaml(text: str) -> Path:
+    f = tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False)
+    f.write(text)
+    f.close()
+    return Path(f.name)
+
+
+BASE = "task_selection: attribution\ntask_set: lan\n"
+
+
+class InvalidConfigs(unittest.TestCase):
+    def assert_rejected(self, text: str, rule: str):
+        with self.assertRaisesRegex(ValueError, rule):
+            load_config(write_yaml(text))
+
+    def test_tuckute_voxel(self):
+        self.assert_rejected("dataset: tuckute\nresolution: voxel\n" + BASE, "ALLOWED_DATA")
+
+    def test_moth_persubj(self):
+        self.assert_rejected("dataset: moth\nresolution: roi\naggregation: persubj\n" + BASE, "ALLOWED_DATA")
+
+    def test_moth_wholebrain(self):
+        self.assert_rejected("dataset: moth\nresolution: roi\naggregation: wholebrain\n" + BASE, "ALLOWED_DATA")
+
+    def test_ttest_sem(self):
+        self.assert_rejected(
+            "dataset: moth\nresolution: roi\ntask_selection: ttest\ntask_set: sem\n", "ttest-only-lan"
+        )
+
+    def test_unknown_model(self):
+        self.assert_rejected("dataset: moth\nresolution: roi\nmodels: [gpt2-small]\n" + BASE, "models-in-registry")
+
+    def test_pct_not_in_percents(self):
+        self.assert_rejected("dataset: moth\nresolution: roi\npercents: [0.1]\n" + BASE, "percents-in-PERCENTS")
+
+    def test_unknown_key(self):
+        self.assert_rejected("dataset: moth\nresolution: roi\nselection: langloc\n" + BASE, "known-keys")
+
+    def test_direct_construction_is_validated(self):
+        with self.assertRaisesRegex(ValueError, "ALLOWED_DATA"):
+            Config("tuckute", "voxel", "group", "attribution", "lan", (0.0625,), "none", ("gpt2-xl",))
+
+
+class Defaults(unittest.TestCase):
+    def test_defaults_fill_unset_fields(self):
+        cfg = load_config(write_yaml("dataset: moth\nresolution: roi\n" + BASE))
+        self.assertEqual(cfg.aggregation, "group")
+        self.assertEqual(cfg.percents, (0.03125, 0.0625, 0.125))
+        self.assertEqual(cfg.fdr, "none")
+        self.assertEqual(cfg.models, tuple(MODELS))
+
+
+class Registry(unittest.TestCase):
+    def test_prepend_bos_set(self):
+        self.assertEqual(
+            {m.alias for m in MODELS.values() if m.prepend_bos},
+            {"gemma-2b", "gemma-7b", "llama-2-7b", "llama-2-13b", "llama-3.1-8b-instruct", "mistral-7b-v0.3"},
+        )
+
+    @unittest.skipUnless(PATHS_FILE.exists(), "needs paths.yaml to locate the reference code")
+    def test_matches_reference_models(self):
+        common = load_paths(PATHS_FILE).reference_results.parent / "scripts" / "common_alk.py"
+        tree = ast.parse(common.read_text())
+        node = next(
+            n.value for n in tree.body
+            if isinstance(n, ast.Assign) and any(getattr(t, "id", None) == "MODELS" for t in n.targets)
+        )
+        reference = ast.literal_eval(node)
+        self.assertEqual({a: m.hf_name for a, m in MODELS.items()}, reference)
+
+    def test_k_of(self):
+        self.assertEqual(PERCENTS, (0.03125, 0.0625, 0.125, 0.25, 0.5, 1, 2, 5))
+        self.assertEqual(k_of(0.0625, 36 * 1280), 28)
+
+
+class Files(unittest.TestCase):
+    def test_every_config_loads(self):
+        files = sorted((REPO / "configs").glob("*.yaml"))
+        self.assertEqual(len(files), 17)
+        for f in files:
+            with self.subTest(f.name):
+                load_config(f)
+
+    def test_paths_example_has_every_field(self):
+        load_paths(REPO / "paths.yaml.example")
+
+
+if __name__ == "__main__":
+    unittest.main()
