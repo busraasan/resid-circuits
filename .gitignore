@@ -17,3 +17,5 @@ logs/
 *.out
 *.err
 .env
+
+paths.yaml
