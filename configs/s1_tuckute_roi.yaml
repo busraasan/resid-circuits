@@ -2,3 +2,4 @@ dataset: tuckute
 resolution: roi
 task_selection: attribution
 task_set: tom
+tasks: [emotion_fewshot, norm_moral, norm_appropriate]

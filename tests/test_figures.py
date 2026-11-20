@@ -113,6 +113,13 @@ class Render(unittest.TestCase):
         for t in set(TASKS["lan"]) - held:
             self.assertIn(t, str(w.warning))
 
+    def test_tom_grids_draw_the_three_configured_tasks(self):
+        for stem in ("s1_moth_roi", "s1_tuckute_roi"):
+            with self.subTest(stem):
+                tasks = {u for u in self.source(stem).unit_set.unique() if u.startswith("task:")}
+                self.assertEqual(tasks, {"task:ToM__emotion_fewshot", "task:ToM__norm_moral",
+                                         "task:ToM__norm_appropriate"})
+
     def test_size_curve_compares_langloc_and_task_mean_on_the_language_network(self):
         s = self.source("s5_moth_roi_allpct")
         self.assertEqual(set(s.unit_set), {"langloc_last", "task_mean", "rand_alk"})
