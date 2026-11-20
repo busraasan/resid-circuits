@@ -11,6 +11,7 @@ dependencies = [
     "numpy",
     "pandas",
     "scipy",
+    "h5py",
     "pyyaml",
     "torch",
     "transformers",
