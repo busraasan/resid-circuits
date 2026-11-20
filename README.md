@@ -6,3 +6,23 @@ network? This repository is the clean, config-driven release of that analysis: 1
 (attribution patching and a localizer t-test).
 
 Status: empty scaffold. The scope this repo must reproduce is in [RELEASE_SCOPE.md](RELEASE_SCOPE.md).
+
+## Figures
+
+One figure is one config file under `configs/`, committed to git. `paper/figures.yaml` lists the paper's figures in
+order, as figure id to config path. Figures read the cached results at `reference_results` in `paths.yaml`.
+
+    python -m residcircuits.figures describe configs/c2_moth_roi.yaml   # what it will draw; renders nothing
+    python -m residcircuits.figures render configs/c2_moth_roi.yaml     # one figure
+    python -m residcircuits.figures all                                 # every figure in paper/figures.yaml
+    python -m residcircuits.figures check                               # orphan and stale figure folders
+
+`render` writes `<results>/figures/<config stem>/`: the PNG, the PDF, a CSV of the drawn cells and stars, and
+`manifest.json`. The manifest records the config and its hash, the description, the git commit, the hash of each
+results file read, and the golden check (PASS, FAIL or NO_GOLDEN). Rendering again overwrites the folder.
+
+- `render` refuses a config that git does not track. Commit it, or pass `--draft` to render it into
+  `figures/_draft/<stem>/`.
+- `all` prints one line per figure with its golden status and exits 1 if any figure fails.
+- `check` exits 1 on a folder whose stem is not in `paper/figures.yaml`, a manifest whose config changed since it
+  was rendered, or an entry in `paper/figures.yaml` whose config does not exist.
