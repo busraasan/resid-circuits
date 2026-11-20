@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "residcircuits"
+version = "0.1.0"
+description = "Langloc units vs task circuits in the residual stream: brain-encoding comparison"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy",
+    "pandas",
+    "scipy",
+    "pyyaml",
+    "torch",
+    "transformers",
+    "matplotlib",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]

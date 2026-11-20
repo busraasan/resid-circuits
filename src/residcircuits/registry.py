@@ -1,0 +1,34 @@
+"""The 10 models of the release and the unit-set sizes, as one table each."""
+
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Model:
+    alias: str
+    hf_name: str
+    prepend_bos: bool  # True when the model's own tokenizer adds BOS by default
+
+
+_ROWS = [
+    ("gpt2-large", "gpt2-large", False),
+    ("gpt2-xl", "gpt2-xl", False),
+    ("gemma-2b", "google/gemma-2b", True),
+    ("gemma-7b", "google/gemma-7b", True),
+    ("phi-3.5-mini-instruct", "microsoft/Phi-3.5-mini-instruct", False),
+    ("mistral-7b-v0.3", "mistralai/Mistral-7B-v0.3", True),
+    ("llama-2-7b", "meta-llama/Llama-2-7b-hf", True),
+    ("llama-2-13b", "meta-llama/Llama-2-13b-hf", True),
+    ("llama-3.1-8b-instruct", "meta-llama/Llama-3.1-8B-Instruct", True),
+    ("falcon-7b", "tiiuae/falcon-7b", False),
+]
+
+MODELS: dict[str, Model] = {alias: Model(alias, hf, bos) for alias, hf, bos in _ROWS}
+
+# Unit-set sizes, in percent of all residual units.
+PERCENTS = (0.03125, 0.0625, 0.125, 0.25, 0.5, 1, 2, 5)
+
+
+def k_of(pct: float, n_units: int) -> int:
+    """AlKhamissi convention: int(pct / 100 * n_units)."""
+    return int(pct / 100 * n_units)
