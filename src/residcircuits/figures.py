@@ -85,7 +85,7 @@ class FigureData:
 
 def figure_data(config: Config, reference_results: Path) -> FigureData:
     layout = LAYOUTS[(config.dataset, config.resolution, config.aggregation)]
-    cells = stats.load_cells(config, reference_results)
+    cells = stats.load(config, reference_results).cells
     tasks = sorted(s for s in cells.unit_set.unique() if s.startswith("task:"))
     if is_size_curve(config):
         task_mean = cells[cells.unit_set.isin(tasks)].groupby(["model", "region", "pct"], as_index=False).r.mean()

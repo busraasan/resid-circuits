@@ -7,6 +7,7 @@ Benjamini-Hochberg over every test of the figure (q < .05).
 
 import warnings
 from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
@@ -61,13 +62,21 @@ def results_dirs(config: Config) -> tuple[str, ...]:
     return tuple(base + _SUFFIX[key] for base in _BASE[view])
 
 
-def _require_models(directory: Path, resolution: Resolution, models: Sequence[str]) -> None:
+@dataclass(frozen=True)
+class Results:
+    cells: pd.DataFrame  # [model, unit_set, region, pct, r]
+    files: tuple[Path, ...]  # every results file read, in read order
+    groups: dict[str, int]  # region -> brain groups its r averages (Moth/Tuckute A and B, participants, subjects)
+
+
+def _files(dirs: Sequence[Path], resolution: Resolution, models: Sequence[str]) -> tuple[Path, ...]:
     ext = ".npz" if resolution is Resolution.voxel else ".csv"
-    if not directory.is_dir():
-        raise MissingResults(f"results directory missing: {directory}")
-    missing = [m for m in models if not (directory / f"{m}{ext}").exists()]
-    if missing:
-        raise MissingResults(f"results incomplete in {directory}: no {ext} for {missing}")
+    for d in dirs:
+        if not d.is_dir():
+            raise MissingResults(f"results directory missing: {d}")
+        if missing := [m for m in models if not (d / f"{m}{ext}").exists()]:
+            raise MissingResults(f"results incomplete in {d}: no {ext} for {missing}")
+    return tuple(d / f"{m}{ext}" for d in dirs for m in sorted(models))
 
 
 def _roi_cells(raw: pd.DataFrame) -> pd.DataFrame:
@@ -77,57 +86,57 @@ def _roi_cells(raw: pd.DataFrame) -> pd.DataFrame:
     return t.reset_index().rename(columns={"roi": "region", "selection": "unit_set"})
 
 
-def _voxel_cells(npz: Path) -> pd.DataFrame:
-    """Mean voxel r per region pooled over every subject's voxels, plus region 'all' over every voxel."""
+def _voxel_cells(npz: Path) -> tuple[pd.DataFrame, dict[str, int]]:
+    """Mean voxel r per region pooled over every subject's voxels, plus region 'all' over every voxel.
+
+    Also -> {region: subjects with voxels in it}.
+    """
     z = np.load(npz, allow_pickle=True)
     subs = [k[2:] for k in z.files if k.startswith("r_")]
     r = np.concatenate([z[f"r_{s}"] for s in subs], 1)
-    roi = np.concatenate([z[f"roi_{s}"] for s in subs])
+    rois = {s: z[f"roi_{s}"] for s in subs}
+    roi = np.concatenate(list(rois.values()))
     regions = sorted(set(roi.tolist()))
     means = np.stack([r[:, roi == g].mean(1) for g in regions] + [r.mean(1)], 1)
+    groups = {g: sum(bool((v == g).any()) for v in rois.values()) for g in regions} | {"all": len(subs)}
     return pd.DataFrame({
         "model": npz.stem,
         "unit_set": np.repeat(z["set_sel"].astype(str), len(regions) + 1),
         "region": np.tile(regions + ["all"], len(z["set_sel"])),
         "pct": np.repeat(z["set_pct"].astype(float), len(regions) + 1),
         "r": means.ravel(),
-    })
+    }), groups
 
 
-def cells(results: Path | Sequence[Path] | pd.DataFrame, kind: Resolution) -> pd.DataFrame:
-    """DataFrame[model, unit_set, region, pct, r] for langloc_last, rand_alk and every task:* set.
-
-    `results` is a results directory, a list of them (their files are concatenated), or a frame of raw ROI rows
-    (model, group, roi, pct, selection, r). Random seeds are averaged per model.
-    """
-    if isinstance(results, pd.DataFrame):
-        if kind is not Resolution.roi:
-            raise ValueError("a raw frame holds ROI rows; voxel cells are read from .npz files")
-        d = _roi_cells(results)
-    else:
-        dirs = [Path(results)] if isinstance(results, (str, Path)) else [Path(p) for p in results]
-        if kind is Resolution.voxel:
-            d = pd.concat(_voxel_cells(f) for p in dirs for f in sorted(p.glob("*.npz")))
-            d = d.groupby(["model", "region", "pct", "unit_set"], as_index=False).r.mean()
-        else:
-            cols = ["model", "group", "roi", "r", "pct", "selection"]
-            d = _roi_cells(pd.concat(pd.read_csv(f, usecols=cols) for p in dirs for f in sorted(p.glob("*.csv"))))
-    d = d[d.unit_set.isin([LANGLOC, RANDOM]) | d.unit_set.str.startswith("task:")]
+def _keep(d: pd.DataFrame, prefix: str = "task:") -> pd.DataFrame:
+    d = d[d.unit_set.isin([LANGLOC, RANDOM]) | d.unit_set.str.startswith(prefix)]
     return d[CELL_COLUMNS].sort_values(CELL_COLUMNS[:4]).reset_index(drop=True)
 
 
-def load_cells(config: Config, reference_results: Path) -> pd.DataFrame:
+def cells(raw: pd.DataFrame) -> pd.DataFrame:
+    """DataFrame[model, unit_set, region, pct, r] for langloc_last, rand_alk and every task:* set.
+
+    raw holds ROI rows (model, group, roi, pct, selection, r). Random seeds are averaged per group.
+    """
+    return _keep(_roi_cells(raw))
+
+
+def load(config: Config, reference_results: Path) -> Results:
     """The config's cells: its models, langloc, random and the task:<prefix>* sets of its task set.
 
     Raises MissingResults, naming the directory, when a results directory lacks a file for any of the models.
     """
-    dirs = [Path(reference_results) / d for d in results_dirs(config)]
-    for d in dirs:
-        _require_models(d, config.resolution, config.models)
-    c = cells(dirs, config.resolution)
-    prefix = f"task:{PREFIX[config.task_set]}"
-    keep = c.model.isin(config.models) & (c.unit_set.isin([LANGLOC, RANDOM]) | c.unit_set.str.startswith(prefix))
-    return c[keep].reset_index(drop=True)
+    files = _files([Path(reference_results) / d for d in results_dirs(config)], config.resolution, config.models)
+    if config.resolution is Resolution.voxel:
+        parts = [_voxel_cells(f) for f in files]
+        d = pd.concat(c for c, _ in parts).groupby(["model", "region", "pct", "unit_set"], as_index=False).r.mean()
+        groups = {g: max(p[1].get(g, 0) for p in parts) for g in set().union(*(p[1] for p in parts))}
+    else:
+        cols = ["model", "group", "roi", "r", "pct", "selection"]
+        raw = pd.concat(pd.read_csv(f, usecols=cols) for f in files)
+        d = _roi_cells(raw)
+        groups = raw.groupby(["roi", "model"]).group.nunique().groupby("roi").max().astype(int).to_dict()
+    return Results(_keep(d, f"task:{PREFIX[config.task_set]}"), files, groups)
 
 
 def ci95(v) -> float:

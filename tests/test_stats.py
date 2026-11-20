@@ -54,7 +54,7 @@ def raw_roi(model, values):
 class Cells(unittest.TestCase):
     def test_random_seeds_are_averaged_within_group_then_groups_averaged(self):
         raw = pd.DataFrame(raw_roi("m", {"rand_alk": [0.1, 0.3], "langloc_last": [0.5], "langloc_mean": [0.9]}))
-        c = stats.cells(raw, stats.Resolution.roi)
+        c = stats.cells(raw)
         self.assertEqual(list(c.columns), stats.CELL_COLUMNS)
         self.assertEqual(sorted(c.unit_set), ["langloc_last", "rand_alk"])
         self.assertAlmostEqual(c.set_index("unit_set").r["rand_alk"], 0.21)
@@ -104,7 +104,7 @@ class MatchesGoldens(unittest.TestCase):
             if src["status"] != "frozen":
                 continue
             with self.subTest(row=row, source=name):
-                c = stats.load_cells(self.config(FIGURE_OF[(row, name)]), self.root)
+                c = stats.load(self.config(FIGURE_OF[(row, name)]), self.root).cells
                 got = {(m, u, g, p): r for m, u, g, p, r in c.itertuples(index=False)}
                 want = {(m, u, g, p): r for m, u, g, p, r in src["cells"]}
                 self.assertEqual(set(got), set(want))
@@ -117,7 +117,7 @@ class MatchesGoldens(unittest.TestCase):
                 with self.subTest(row=row, source=name):
                     cfg = self.config(FIGURE_OF[(row, name)])
                     with self.assertRaises(stats.MissingResults) as e:
-                        stats.load_cells(cfg, Path(empty))
+                        stats.load(cfg, Path(empty))
                     self.assertIn(stats.results_dirs(cfg)[0], str(e.exception))
 
 
