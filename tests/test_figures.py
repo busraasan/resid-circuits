@@ -1,19 +1,24 @@
-"""The figure CLI writes PNG, PDF and source CSV per config, and fails clearly on missing results."""
+"""Figures render from a tracked config into one tracked folder whose manifest says what was drawn from what.
+
+Every test writes figures under a temporary results root, never the real one.
+"""
 
 import dataclasses
 import json
 import os
 import pkgutil
+import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 
+import matplotlib.pyplot as plt
 import pandas as pd
 import yaml
 
-from residcircuits import figures
+from residcircuits import figures, manifest
 from residcircuits.config import Fdr, load_config
 from residcircuits.paths import load_paths
 from residcircuits.registry import TASKS
@@ -22,9 +27,28 @@ from test_stats import FIGURE_OF, SMALL, frozen_sources
 REPO = Path(__file__).resolve().parent.parent
 PATHS_FILE = Path(os.environ.get("RC_PATHS") or REPO / "paths.yaml")
 ENV = {**os.environ, "PYTHONPATH": str(REPO / "src"), "RC_PATHS": str(PATHS_FILE)}
-def cli(*args, cwd, env=ENV):
-    return subprocess.run([sys.executable, "-m", "residcircuits.figures", *map(str, args)], cwd=cwd, env=env,
+FILES = ["manifest.json", "{}.csv", "{}.pdf", "{}.png"]
+needs_paths = unittest.skipUnless(PATHS_FILE.exists(), "needs paths.yaml to locate the reference results")
+
+
+def cli(*args, env=ENV):
+    return subprocess.run([sys.executable, "-m", "residcircuits.figures", *map(str, args)], cwd=REPO, env=env,
                           capture_output=True, text=True)
+
+
+def temp_paths(tmp):
+    """(Paths, RC_PATHS env) with results under tmp and the real reference results."""
+    raw = yaml.safe_load(PATHS_FILE.read_text()) | {"results": str(Path(tmp) / "results")}
+    (Path(tmp) / "paths.yaml").write_text(yaml.safe_dump(raw))
+    return load_paths(Path(tmp) / "paths.yaml"), ENV | {"RC_PATHS": str(Path(tmp) / "paths.yaml")}
+
+
+def folder_files(folder):
+    return sorted(p.name for p in folder.iterdir())
+
+
+def task_names(source):
+    return {u.split("__", 1)[1] for u in source.unit_set.unique() if u.startswith("task:")}
 
 
 class Imports(unittest.TestCase):
@@ -46,14 +70,260 @@ class Imports(unittest.TestCase):
                 self.assertEqual(list(d.rglob("*")), [], d.name)
 
 
-@unittest.skipUnless(PATHS_FILE.exists(), "needs paths.yaml to locate the reference results")
+class Golden(unittest.TestCase):
+    DOC = {"row": "C9", "tolerance_r": 1e-6, "sources": {"src": {
+        "status": "frozen", "cells": [["m", "langloc_last", "R", 0.03125, 0.5]], "stars": {"none": {"langloc_last": 1}}}}}
+
+    def cells(self, r):
+        return pd.DataFrame([["m", "langloc_last", "R", 0.03125, r]], columns=["model", "unit_set", "region", "pct", "r"])
+
+    def test_pass_within_tolerance_and_equal_stars(self):
+        self.assertEqual(manifest.compare_golden(self.DOC, "src", self.cells(0.5 + 1e-7), {"langloc_last": 1},
+                                                 "none")["status"], "PASS")
+
+    def test_fail_on_moved_cell_extra_cell_or_star_count(self):
+        extra = pd.concat([self.cells(0.5), self.cells(0.5).assign(region="Q")])
+        for cells, stars in ((self.cells(0.5 + 1e-5), {"langloc_last": 1}), (extra, None),
+                             (self.cells(0.5), {"langloc_last": 2})):
+            self.assertEqual(manifest.compare_golden(self.DOC, "src", cells, stars, "none")["status"], "FAIL")
+
+    def test_no_golden_for_unknown_source_or_row(self):
+        self.assertEqual(manifest.compare_golden(self.DOC, "other", self.cells(.5), None, "none")["status"],
+                         "NO_GOLDEN")
+        self.assertEqual(manifest.compare_golden(None, "src", self.cells(.5), None, "none")["status"], "NO_GOLDEN")
+
+    def test_row_from_stem(self):
+        self.assertEqual([manifest.golden_row(s) for s in ("c2_moth_roi", "s5_moth_roi_allpct", "s3_x", "draft")],
+                         ["C2", "C2", "S3", None])
+
+
+@needs_paths
+class Describe(unittest.TestCase):
+    """describe shows the surprises that once reached a figure unnoticed."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.root = load_paths(PATHS_FILE).reference_results
+
+    def describe(self, stem):
+        return figures.describe(load_config(REPO / "configs" / f"{stem}.yaml"), self.root)
+
+    def test_moth_voxel_draws_eight_regions_with_the_language_network_and_eight_tasks(self):
+        d = self.describe("c2_moth_voxel")
+        self.assertEqual(len(d.regions), 8)
+        self.assertEqual(d.regions[0], ("all", "Language network"))
+        self.assertEqual(d.tasks_drawn, TASKS["lan"])
+        self.assertIn("8 regions: Language network, IFGorb", str(d))
+        self.assertIn("8 tasks drawn", str(d))
+
+    def test_persubj_angg_averages_nine_participants(self):
+        d = self.describe("s3_tuckute_persubj")
+        self.assertEqual(d.region_groups["lang_LH_AngG"], 9)
+        self.assertEqual(dict(d.regions)["lang_LH_AngG"], "AngG (n=9)")
+        self.assertEqual({r for r, n in d.region_groups.items() if n == 10}, {r for r, _ in d.regions} - {"lang_LH_AngG"})
+        self.assertIn("AngG (n=9)", str(d))
+
+    def test_tom_figures_draw_exactly_three_tasks(self):
+        for stem in ("s1_moth_roi", "s1_tuckute_roi"):
+            with self.subTest(stem):
+                self.assertEqual(self.describe(stem).tasks_drawn, ("emotion_fewshot", "norm_moral", "norm_appropriate"))
+
+    def test_phys_figures_list_the_three_missing_tasks(self):
+        for stem in ("s2_moth_roi", "s2_tuckute_roi"):
+            with self.subTest(stem):
+                d = self.describe(stem)
+                self.assertEqual(set(d.tasks_missing), {"phys_newton", "physics_buoyancy", "physics_stability"})
+                self.assertIn("missing: phys_newton, physics_buoyancy, physics_stability", str(d))
+
+    def test_tasks_in_fewer_models_are_named_with_their_count(self):
+        d = self.describe("c2_moth_roi")
+        self.assertEqual(d.per_task_models["wug"], 6)
+        self.assertIn("wug (6)", str(d))
+
+    def test_tuckute_voxel_config_is_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bad = Path(tmp) / "tuckute_voxel.yaml"
+            bad.write_text("dataset: tuckute\nresolution: voxel\ntask_selection: attribution\ntask_set: lan\n")
+            res = cli("describe", bad)
+        self.assertEqual(res.returncode, 1)
+        self.assertIn("ALLOWED_DATA", res.stderr)
+
+    def test_describe_cli_prints_the_description_and_writes_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths, env = temp_paths(tmp)
+            res = cli("describe", REPO / "configs" / "s2_tuckute_roi.yaml", env=env)
+            self.assertFalse(paths.results.exists())
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("missing: phys_newton", res.stdout)
+
+
+@needs_paths
+class PaperFigures(unittest.TestCase):
+    """Render every figure of paper/figures.yaml once, then check each folder against describe and the goldens."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.paths, _ = temp_paths(cls.tmp.name)
+        cls.registry = figures.load_registry()
+        cls.records = {}
+        for fid, config in cls.registry.items():
+            cls.records[fid], _ = figures.write(config, cls.paths)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def test_registry_holds_every_config_with_results(self):
+        stems = {p.stem for p in (REPO / "configs").glob("*.yaml")} - {"c4_moth_voxel"}
+        self.assertEqual({p.stem for p in self.registry.values()}, stems)
+
+    def test_each_figure_is_one_folder_of_four_files(self):
+        root = self.paths.results / "figures"
+        self.assertEqual(sorted(p.name for p in root.iterdir()), sorted(p.stem for p in self.registry.values()))
+        for config in self.registry.values():
+            self.assertEqual(folder_files(root / config.stem), sorted(f.format(config.stem) for f in FILES))
+
+    def test_describe_equals_what_render_drew(self):
+        root = self.paths.reference_results
+        for fid, config in self.registry.items():
+            with self.subTest(fid):
+                d = figures.describe(load_config(config), root)
+                self.assertEqual(self.records[fid]["description"], json.loads(json.dumps(dataclasses.asdict(d))))
+                csv = pd.read_csv(self.paths.results / "figures" / config.stem / f"{config.stem}.csv")
+                self.assertEqual(sorted(csv.region.unique()), sorted(r for r, _ in d.regions))
+                self.assertEqual(sorted(csv.pct.unique()), sorted(d.pcts))
+                self.assertEqual(csv.model.nunique(), d.n_models)
+                if d.layout == figures.GRID:
+                    self.assertEqual(task_names(csv), set(d.tasks_drawn))
+                    counts = {u.split("__", 1)[1]: n for u, n in csv.groupby("unit_set").model.nunique().items()
+                              if u.startswith("task:")}
+                    self.assertEqual(counts, dict(d.per_task_models))
+                else:
+                    self.assertEqual(set(csv.unit_set), set(d.star_family) | {"rand_alk"})
+
+    def test_every_paper_figure_passes_its_golden(self):
+        for fid, record in self.records.items():
+            with self.subTest(fid):
+                self.assertEqual(record["golden"]["status"], "PASS", record["golden"]["detail"])
+                self.assertEqual(record["golden"]["row"], fid[:2].upper().replace("S5", "C2"))
+
+    def test_manifest_input_hashes_match_the_files(self):
+        for fid, record in self.records.items():
+            with self.subTest(fid):
+                self.assertTrue(record["inputs"])
+                for entry in record["inputs"]:
+                    self.assertEqual(manifest.sha256(Path(entry["path"])), entry["sha256"])
+
+    def test_manifest_records_the_config_and_the_code(self):
+        record = self.records["c2_moth_roi"]
+        self.assertEqual(record["config_path"], "configs/c2_moth_roi.yaml")
+        self.assertEqual(record["config_sha256"], manifest.sha256(REPO / "configs" / "c2_moth_roi.yaml"))
+        self.assertEqual(record["config"]["dataset"], "moth")
+        self.assertFalse(record["draft"])
+        self.assertEqual(len(record["code"]["git_commit"]), 40)
+        self.assertIsInstance(record["code"]["git_dirty"], bool)
+
+    def test_check_passes_on_a_fresh_render(self):
+        self.assertEqual(figures.check(self.paths), [])
+
+
+def git(repo, *args):
+    subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", *args], check=True,
+                   capture_output=True)
+
+
+@needs_paths
+class Tracking(unittest.TestCase):
+    """One supported way to define a figure, and check catches the folders that drifted from it."""
+
+    STEM = "c2_tuckute_roi"
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+        self.paths, self.env = temp_paths(tmp.name)
+        self.repo = self.tmp / "repo"
+        (self.repo / "configs").mkdir(parents=True)
+        (self.repo / "paper").mkdir()
+        shutil.copy(REPO / "configs" / f"{self.STEM}.yaml", self.repo / "configs")
+        self.config = self.repo / "configs" / f"{self.STEM}.yaml"
+        (self.repo / "paper" / "figures.yaml").write_text(f"{self.STEM}: configs/{self.STEM}.yaml\n")
+        git(self.repo, "init", "-q")
+        git(self.repo, "add", ".")
+        git(self.repo, "commit", "-q", "-m", "init")
+
+    def write(self, config=None, **kw):
+        return figures.write(config or self.config, self.paths, repo=self.repo, **kw)[0]
+
+    def test_untracked_config_is_refused_and_renders_as_draft(self):
+        new = self.repo / "configs" / "c2_new.yaml"
+        new.write_text(self.config.read_text())
+        with self.assertRaisesRegex(figures.FigureError, "commit it under configs/"):
+            self.write(new)
+        self.assertFalse((self.paths.results / "figures" / "c2_new").exists())
+        record = self.write(new, draft=True)
+        folder = self.paths.results / "figures" / "_draft" / "c2_new"
+        self.assertEqual(folder_files(folder), sorted(f.format("c2_new") for f in FILES))
+        self.assertTrue(record["draft"])
+        self.assertTrue(json.loads((folder / "manifest.json").read_text())["draft"])
+        self.assertEqual(figures.check(self.paths, self.repo), [])
+
+    def test_cli_refuses_an_untracked_config(self):
+        new = REPO / "configs" / f"_untracked_test_{os.getpid()}.yaml"
+        new.write_text(self.config.read_text())
+        self.addCleanup(new.unlink)
+        res = cli("render", new, env=self.env)
+        self.assertEqual(res.returncode, 1)
+        self.assertIn("commit it under configs/", res.stderr)
+        self.assertFalse((self.paths.results / "figures").exists())
+
+    def test_rerender_overwrites_the_same_four_files(self):
+        first = self.write()
+        folder = self.paths.results / "figures" / self.STEM
+        before = folder_files(folder)
+        second = self.write()
+        self.assertEqual(folder_files(folder), before)
+        self.assertEqual(sorted(p.name for p in (self.paths.results / "figures").iterdir()), [self.STEM])
+        self.assertGreater(second["rendered_at"], first["rendered_at"])
+        self.assertEqual(json.loads((folder / "manifest.json").read_text())["rendered_at"], second["rendered_at"])
+
+    def test_check_flags_an_old_variant_folder_as_orphan(self):
+        self.write()
+        (self.paths.results / "figures" / "fig_moth_resid_smallk_onepanel").mkdir()
+        problems = figures.check(self.paths, self.repo)
+        self.assertEqual([(k, Path(p).name) for k, p, _ in problems], [("orphan", "fig_moth_resid_smallk_onepanel")])
+
+    def test_editing_the_config_after_rendering_makes_the_manifest_stale(self):
+        self.write()
+        self.config.write_text(self.config.read_text() + "fdr: bh\n")
+        problems = figures.check(self.paths, self.repo)
+        self.assertEqual([(k, Path(p).parent.name) for k, p, _ in problems], [("stale", self.STEM)])
+        with self.assertWarnsRegex(UserWarning, "uncommitted changes"):
+            record = self.write()
+        self.assertTrue(record["config_dirty"])
+        self.assertEqual(figures.check(self.paths, self.repo), [])
+
+    def test_check_flags_a_registry_entry_without_a_config(self):
+        (self.repo / "paper" / "figures.yaml").write_text(f"{self.STEM}: configs/{self.STEM}.yaml\n"
+                                                          "fig9: configs/gone.yaml\n")
+        self.assertEqual([k for k, _, _ in figures.check(self.paths, self.repo)], ["missing-config"])
+
+
+@needs_paths
 class Render(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.root = load_paths(PATHS_FILE).reference_results
 
-    def source(self, stem):
-        return figures.render(load_config(REPO / "configs" / f"{stem}.yaml"), self.root)[1]
+    def render(self, config):
+        drawing = figures.render(config, self.root)
+        plt.close(drawing.figure)
+        return drawing
+
+    def source(self, config):
+        return self.render(config).source
 
     def test_star_counts_equal_golden(self):
         for row, name, src, _ in frozen_sources():
@@ -62,17 +332,20 @@ class Render(unittest.TestCase):
             config = load_config(REPO / "configs" / f"{FIGURE_OF[(row, name)]}.yaml")
             for fdr in Fdr:
                 with self.subTest(row=row, source=name, fdr=fdr.value):
-                    data = figures.figure_data(dataclasses.replace(config, percents=SMALL, fdr=fdr), self.root)
-                    counts = data.stars.groupby("unit_set").star.sum().astype(int).to_dict()
+                    drawing = self.render(dataclasses.replace(config, percents=SMALL, fdr=fdr))
+                    counts = drawing.stars.groupby("unit_set").star.sum().astype(int).to_dict()
                     self.assertEqual(counts, src["stars"][fdr.value])
 
-    def test_cli_writes_png_pdf_and_csv_whose_stars_match_golden(self):
+    def test_cli_render_writes_the_figure_folder_and_has_no_out_option(self):
         with tempfile.TemporaryDirectory() as tmp:
-            res = cli(REPO / "configs" / "c3_tuckute_roi.yaml", "--out", tmp, cwd=REPO)
+            paths, env = temp_paths(tmp)
+            self.assertEqual(cli("render", REPO / "configs" / "c3_tuckute_roi.yaml", "--out", tmp, env=env).returncode, 2)
+            res = cli("render", REPO / "configs" / "c3_tuckute_roi.yaml", env=env)
             self.assertEqual(res.returncode, 0, res.stderr)
-            names = sorted(p.name for p in Path(tmp).iterdir())
-            self.assertEqual(names, ["c3_tuckute_roi.csv", "c3_tuckute_roi.pdf", "c3_tuckute_roi.png"])
-            csv = pd.read_csv(Path(tmp) / "c3_tuckute_roi.csv")
+            self.assertIn("golden PASS", res.stdout)
+            folder = paths.results / "figures" / "c3_tuckute_roi"
+            self.assertEqual(folder_files(folder), sorted(f.format("c3_tuckute_roi") for f in FILES))
+            csv = pd.read_csv(folder / "c3_tuckute_roi.csv")
         self.assertEqual(list(csv.columns), ["model", "unit_set", "region", "pct", "r", "p", "star"])
         stars = csv.drop_duplicates(["unit_set", "region", "pct"]).groupby("unit_set").star.sum().to_dict()
         golden = json.loads((REPO / "golden" / "C3.json").read_text())["sources"]["tuckute_roi_sem"]["stars"]["none"]
@@ -81,58 +354,28 @@ class Render(unittest.TestCase):
 
     def test_missing_results_exit_1_naming_the_dir(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root, out = Path(tmp) / "results", Path(tmp) / "out"
+            root = Path(tmp) / "reference"
             (root / "encoding_moth_ttest").mkdir(parents=True)
             (root / "encoding_moth_ttest" / "gpt2-xl.csv").touch()
-            paths = yaml.safe_load(PATHS_FILE.read_text()) | {"reference_results": str(root)}
-            (Path(tmp) / "paths.yaml").write_text(yaml.safe_dump(paths))
-            res = cli(REPO / "configs" / "c4_moth_roi.yaml", "--out", out, cwd=REPO,
-                      env=ENV | {"RC_PATHS": str(Path(tmp) / "paths.yaml")})
-            self.assertFalse(out.exists())
+            raw = yaml.safe_load(PATHS_FILE.read_text()) | {"reference_results": str(root),
+                                                            "results": str(Path(tmp) / "results")}
+            (Path(tmp) / "paths.yaml").write_text(yaml.safe_dump(raw))
+            res = cli("render", REPO / "configs" / "c4_moth_roi.yaml", env=ENV | {"RC_PATHS": str(Path(tmp) / "paths.yaml")})
+            self.assertFalse((Path(tmp) / "results").exists())
         self.assertEqual(res.returncode, 1)
         self.assertIn("missing results", res.stderr)
         self.assertIn("encoding_moth_ttest", res.stderr)
 
-    def lan_tasks(self, source):
-        return {u.removeprefix("task:Lan__") for u in source.unit_set.unique() if u.startswith("task:")}
-
-    def test_moth_and_tuckute_grids_draw_every_lan_task_by_default(self):
-        for stem, n_regions in (("c2_moth_roi", 8), ("c2_tuckute_roi", 7)):
-            with self.subTest(stem):
-                s = self.source(stem)
-                self.assertEqual(self.lan_tasks(s), set(TASKS["lan"]))
-                self.assertEqual(s.region.nunique(), n_regions)
-
     def test_drawing_fewer_tasks_keeps_their_stars(self):
         config = load_config(REPO / "configs" / "c2_moth_roi.yaml")
-        every = figures.render(config, self.root)[1]
-        two = figures.render(dataclasses.replace(config, tasks=("npi", "hypernymy")), self.root)[1]
-        self.assertEqual(self.lan_tasks(two), {"npi", "hypernymy"})
+        every = self.source(config)
+        two = self.source(dataclasses.replace(config, tasks=("npi", "hypernymy")))
+        self.assertEqual(task_names(two), {"npi", "hypernymy"})
         key = ["unit_set", "region", "pct", "model"]
         pd.testing.assert_frame_equal(two.set_index(key), every.set_index(key).loc[two.set_index(key).index])
 
-    def test_voxel_grid_draws_every_lan_task(self):
-        self.assertEqual(self.lan_tasks(self.source("c2_moth_voxel")), set(TASKS["lan"]))
-
-    def test_grid_draws_the_tasks_its_results_hold_and_warns_about_the_rest(self):
-        # The phys results hold circuits for 6 of the 9 phys tasks: no model passed the other 3.
-        absent = {"phys_newton", "physics_buoyancy", "physics_stability"}
-        with self.assertWarnsRegex(UserWarning, "holds no results for requested phys tasks") as w:
-            s = self.source("s2_moth_roi")
-        drawn = {u.split("__", 1)[1] for u in s.unit_set.unique() if u.startswith("task:")}
-        self.assertEqual(drawn, set(TASKS["phys"]) - absent)
-        for t in absent:
-            self.assertIn(t, str(w.warning))
-
-    def test_tom_grids_draw_the_three_configured_tasks(self):
-        for stem in ("s1_moth_roi", "s1_tuckute_roi"):
-            with self.subTest(stem):
-                tasks = {u for u in self.source(stem).unit_set.unique() if u.startswith("task:")}
-                self.assertEqual(tasks, {"task:ToM__emotion_fewshot", "task:ToM__norm_moral",
-                                         "task:ToM__norm_appropriate"})
-
     def test_size_curve_compares_langloc_and_task_mean_on_the_language_network(self):
-        s = self.source("s5_moth_roi_allpct")
+        s = self.source(load_config(REPO / "configs" / "s5_moth_roi_allpct.yaml"))
         self.assertEqual(set(s.unit_set), {"langloc_last", "task_mean", "rand_alk"})
         self.assertEqual(set(s.region), {"lang_netw"})
         self.assertEqual(s.pct.nunique(), 8)

@@ -1,0 +1,17 @@
+# Paper figures in order: figure id -> config. Render all with: python -m residcircuits.figures all
+c2_moth_roi: configs/c2_moth_roi.yaml
+c2_moth_voxel: configs/c2_moth_voxel.yaml
+c2_tuckute_roi: configs/c2_tuckute_roi.yaml
+c3_moth_roi: configs/c3_moth_roi.yaml
+c3_moth_voxel: configs/c3_moth_voxel.yaml
+c3_tuckute_roi: configs/c3_tuckute_roi.yaml
+c4_moth_roi: configs/c4_moth_roi.yaml
+c4_tuckute_roi: configs/c4_tuckute_roi.yaml
+s1_moth_roi: configs/s1_moth_roi.yaml
+s1_tuckute_roi: configs/s1_tuckute_roi.yaml
+s2_moth_roi: configs/s2_moth_roi.yaml
+s2_tuckute_roi: configs/s2_tuckute_roi.yaml
+s3_tuckute_persubj: configs/s3_tuckute_persubj.yaml
+s4_tuckute_wholebrain: configs/s4_tuckute_wholebrain.yaml
+s5_moth_roi_allpct: configs/s5_moth_roi_allpct.yaml
+s5_tuckute_roi_allpct: configs/s5_tuckute_roi_allpct.yaml

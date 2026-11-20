@@ -1,22 +1,31 @@
-"""Region figures from cached results: one config in, one figure plus its source data out.
+"""Region figures from cached results. One figure is one config file tracked in git.
 
-    python -m residcircuits.figures <config.yaml> --out DIR
+    python -m residcircuits.figures describe <config.yaml>   what the figure will draw; renders nothing
+    python -m residcircuits.figures render <config.yaml>     [--draft for a config not yet committed]
+    python -m residcircuits.figures all                      every figure in paper/figures.yaml
+    python -m residcircuits.figures check                    orphan and stale figure folders
 
-writes DIR/<config stem>.{png,pdf,csv}. A config with all 8 sizes draws the size curve (S5); every other config
-draws the region grid.
+render writes <results>/figures/<config stem>/ with <stem>.png, .pdf, .csv (drawn cells and stars) and
+manifest.json. A config with all 8 sizes draws the size curve (S5); every other config draws the region grid.
 """
 
 import argparse
+import json
 import sys
+import time
 import warnings
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import asdict, dataclass, fields
+from datetime import datetime, timezone
+from enum import Enum
 from pathlib import Path
 
 import pandas as pd
+import yaml
 
-from residcircuits import stats
+from residcircuits import manifest, stats
 from residcircuits.config import Aggregation, Config, Dataset, Fdr, Resolution, load_config
-from residcircuits.paths import load_paths
+from residcircuits.paths import Paths, load_paths
 from residcircuits.plots import region_grid, size_curve
 from residcircuits.plots.region_grid import Item
 from residcircuits.plots.style import BLUE, DPI, GREY, ORANGE, task_styles
@@ -24,12 +33,15 @@ from residcircuits.registry import PERCENTS, TASKS
 from residcircuits.stats import LANGLOC, RANDOM
 
 TASK_MEAN = "task_mean"
+REGISTRY = Path("paper") / "figures.yaml"
+DRAFT = "_draft"
 
 _MOTH = [("IFGorb_Lana", "IFGorb"), ("IFG_Lana", "IFG"), ("MFG_Lana", "MFG"), ("AntTemp_Lana", "AntTemp"),
          ("PostTemp_Lana", "PostTemp"), ("SupPrecuneus_Lana", "Sup. precuneus"),
          ("MedialFrontal_Lana", "Medial frontal")]
 _TUCKUTE = [("lang_LH_netw", "Language network"), ("lang_LH_IFGorb", "IFGorb"), ("lang_LH_IFG", "IFG"),
-            ("lang_LH_MFG", "MFG"), ("lang_LH_AntTemp", "AntTemp"), ("lang_LH_PostTemp", "PostTemp")]
+            ("lang_LH_MFG", "MFG"), ("lang_LH_AntTemp", "AntTemp"), ("lang_LH_PostTemp", "PostTemp"),
+            ("lang_LH_AngG", "AngG")]
 
 
 @dataclass(frozen=True)
@@ -47,64 +59,110 @@ LAYOUTS = {
     (Dataset.moth, Resolution.voxel, Aggregation.group):
         Layout([("all", "Language network")] + _MOTH, region_grid.step_02, ylabel="mean voxel r"),
     (Dataset.tuckute, Resolution.roi, Aggregation.group):
-        Layout(_TUCKUTE + [("lang_LH_AngG", "AngG")], region_grid.step_05, legend_y=(1.08, .30)),
+        Layout(_TUCKUTE, region_grid.step_05, legend_y=(1.08, .30)),
     (Dataset.tuckute, Resolution.roi, Aggregation.persubj):
-        Layout(_TUCKUTE + [("lang_LH_AngG", "AngG (n=9)")], region_grid.step_05, legend_y=(1.08, .30)),
+        Layout(_TUCKUTE, region_grid.step_05, legend_y=(1.08, .30)),
     (Dataset.tuckute, Resolution.roi, Aggregation.wholebrain):
-        Layout(_TUCKUTE + [("lang_LH_AngG", "AngG"), ("wholebrain_mean", "Whole brain (mean)")],
-               region_grid.step_05, figsize=(6.2, 3.9), legend_y=(1.08, .30)),
+        Layout(_TUCKUTE + [("wholebrain_mean", "Whole brain (mean)")], region_grid.step_05, figsize=(6.2, 3.9),
+               legend_y=(1.08, .30)),
 }
+
+GRID, CURVE = "region grid", "size curve"
+
+
+class FigureError(Exception):
+    """A figure request the pipeline refuses, such as an untracked config."""
+
+
+@dataclass(frozen=True)
+class Description:
+    """What a figure draws, computed from the config and the results it reads. render draws exactly this."""
+
+    dataset: str
+    resolution: str
+    aggregation: str
+    task_selection: str
+    task_set: str
+    layout: str  # GRID or CURVE
+    results_dirs: tuple[str, ...]
+    regions: tuple[tuple[str, str], ...]  # (region id, panel label), in draw order
+    region_groups: Mapping[str, int]  # drawn region -> brain groups (or participants) its r averages
+    tasks_drawn: tuple[str, ...]  # task names; the size curve draws their mean
+    tasks_missing: tuple[str, ...]  # requested by the config, absent from the results
+    per_task_models: Mapping[str, int]  # drawn task -> models that have a circuit for it
+    n_models: int
+    pcts: tuple[float, ...]
+    fdr: str
+    star_family: tuple[str, ...]  # unit sets in the star test family (the BH family under fdr: bh)
+
+    def __str__(self) -> str:
+        few = [f"{t} ({n})" for t, n in self.per_task_models.items() if n < self.n_models]
+        undrawn = [s.split("__", 1)[1] for s in self.star_family
+                   if s.startswith("task:") and s.split("__", 1)[1] not in self.tasks_drawn]
+        family = f"{len(self.star_family)} sets" + (f", incl. undrawn {', '.join(undrawn)}" if undrawn else "")
+        tasks = f"{len(self.tasks_drawn)} tasks " + ("averaged" if self.layout == CURVE else "drawn")
+        return "\n".join([
+            f"{self.dataset} / {self.resolution} / {self.aggregation} · {self.task_set} {self.task_selection} · "
+            f"{self.layout} · results: {', '.join(self.results_dirs)} ({self.n_models} models)",
+            f"{len(self.regions)} region{'s' * (len(self.regions) != 1)}: "
+            f"{', '.join(label for _, label in self.regions)}",
+            f"{tasks}: {', '.join(self.tasks_drawn)}",
+            f"tasks in fewer than {self.n_models} models: {', '.join(few) or 'none'}",
+            f"missing: {', '.join(self.tasks_missing) or 'none'}",
+            f"sizes: {', '.join(f'{p:g}%' for p in self.pcts)} · FDR: {self.fdr} · star family: {family}",
+        ])
 
 
 def is_size_curve(config: Config) -> bool:
     return config.percents == PERCENTS
 
 
-def drawn_tasks(config: Config, held: list[str]) -> list[str]:
-    """The task:* sets a grid draws: the config's tasks (every task of the set by default) that the results hold.
-
-    Warns, naming them, about requested tasks the results lack.
-    """
+def describe(config: Config, reference_results: Path, results: stats.Results | None = None) -> Description:
+    """The figure the config draws from the results. Pass results to reuse a stats.load of the same config."""
+    results = results or stats.load(config, reference_results)
+    cells = results.cells
+    layout = LAYOUTS[(config.dataset, config.resolution, config.aggregation)]
+    curve = is_size_curve(config)
     prefix = f"task:{stats.PREFIX[config.task_set]}"
-    requested = [prefix + t for t in (config.tasks or TASKS[config.task_set])]
-    if missing := [s.removeprefix(prefix) for s in requested if s not in held]:
-        dirs = ", ".join(stats.results_dirs(config))
-        warnings.warn(f"{dirs} holds no results for requested {config.task_set} tasks {missing}; "
-                      "drawing the tasks it holds", stacklevel=2)
-    return [s for s in requested if s in held]
+    held = sorted(s.removeprefix(prefix) for s in cells.unit_set.unique() if s.startswith(prefix))
+    requested = config.tasks or TASKS[config.task_set]
+    drawn = tuple(t for t in requested if t in held)
+    present = cells.dropna(subset=["r"]).groupby("unit_set").model.nunique()
+    regions = layout.regions[:1] if curve else layout.regions
+    groups = {r: results.groups[r] for r, _ in regions}
+    full = max(groups.values())
+    return Description(
+        dataset=config.dataset.value, resolution=config.resolution.value, aggregation=config.aggregation.value,
+        task_selection=config.task_selection.value, task_set=config.task_set.value, layout=CURVE if curve else GRID,
+        results_dirs=stats.results_dirs(config),
+        regions=tuple((r, label if groups[r] == full else f"{label} (n={groups[r]})") for r, label in regions),
+        region_groups=groups,
+        tasks_drawn=drawn,
+        tasks_missing=tuple(t for t in requested if t not in held),
+        per_task_models={t: int(present[prefix + t]) for t in drawn},
+        n_models=int(cells.model.nunique()),
+        pcts=config.percents,
+        fdr=config.fdr.value,
+        star_family=(LANGLOC, TASK_MEAN) if curve else (LANGLOC,) + tuple(prefix + t for t in held),
+    )
 
 
 @dataclass(frozen=True)
-class FigureData:
-    cells: pd.DataFrame  # [model, unit_set, region, pct, r], every set of the figure's test family plus random
-    stars: pd.DataFrame  # stats.star_table over the whole test family: langloc and every task the results hold
-    shown: list[str]  # unit sets drawn, random excluded; a subset of the family, so drawing fewer keeps the stars
-    regions: list[tuple[str, str]]
-    layout: Layout
+class Drawing:
+    figure: object  # matplotlib Figure
+    source: pd.DataFrame  # [model, unit_set, region, pct, r, p, star]: the drawn bars or points
+    stars: pd.DataFrame  # stats.star_table over the whole star family
+    description: Description
+    inputs: tuple[Path, ...]
 
 
-def figure_data(config: Config, reference_results: Path) -> FigureData:
-    layout = LAYOUTS[(config.dataset, config.resolution, config.aggregation)]
-    cells = stats.load(config, reference_results).cells
-    tasks = sorted(s for s in cells.unit_set.unique() if s.startswith("task:"))
-    if is_size_curve(config):
-        task_mean = cells[cells.unit_set.isin(tasks)].groupby(["model", "region", "pct"], as_index=False).r.mean()
-        cells = pd.concat([cells, task_mean.assign(unit_set=TASK_MEAN)])[stats.CELL_COLUMNS]
-        regions, family = layout.regions[:1], [LANGLOC, TASK_MEAN]
-    else:
-        regions, family = layout.regions, [LANGLOC] + tasks
-    stars = stats.star_table(cells, family, config.percents, [r for r, _ in regions], config.fdr)
-    shown = family if is_size_curve(config) else [LANGLOC] + drawn_tasks(config, tasks)
-    return FigureData(cells, stars, shown, regions, layout)
-
-
-def _items(data: FigureData) -> list[Item]:
-    n_models = data.cells.model.nunique()
-    present = data.cells.dropna(subset=["r"]).groupby("unit_set").model.nunique()
-    styles = task_styles([s for s in data.shown if s.startswith("task:")])
+def _items(d: Description) -> list[Item]:
+    prefix = f"task:{stats.PREFIX[d.task_set]}"
+    styles = task_styles([prefix + t for t in d.tasks_drawn])
     items = [Item(LANGLOC, "Langloc units", BLUE)]
     for s, (label, colour) in styles.items():
-        items.append(Item(s, label + (f" (n={present[s]})" if present[s] < n_models else ""), colour))
+        n = d.per_task_models[s.removeprefix(prefix)]
+        items.append(Item(s, label + (f" (n={n})" if n < d.n_models else ""), colour))
     return items + [Item(RANDOM, "Random units", GREY, "////")]
 
 
@@ -114,56 +172,206 @@ def _legend_y(layout: Layout, n_items: int) -> tuple[float, float]:
     return layout.legend_y[0], layout.legend_y[1] - 0.12 * max(0, rows - 4)
 
 
-def render(config: Config, reference_results: Path | None = None):
-    """-> (Figure, DataFrame[model, unit_set, region, pct, r, p, star]) for the drawn sets, regions and sizes."""
-    root = reference_results or load_paths().reference_results
-    data = figure_data(config, root)
-    region_ids = [r for r, _ in data.regions]
-    drawn = data.cells[data.cells.unit_set.isin(data.shown + [RANDOM]) & data.cells.region.isin(region_ids)
-                       & data.cells.pct.isin(config.percents)]
-    if is_size_curve(config):
-        n_tasks = sum(s.startswith("task:") for s in data.cells.unit_set.unique())
-        n_models = data.cells.model.nunique()
-        test = "Welch t, p" if config.fdr is Fdr.none else "one-sided Welch t, BH-FDR q"
+def render(config: Config, reference_results: Path) -> Drawing:
+    """Draw the figure describe(config) describes: its regions, tasks, sizes and star family, nothing else."""
+    results = stats.load(config, reference_results)
+    d = describe(config, reference_results, results)
+    cells = results.cells
+    region_ids = [r for r, _ in d.regions]
+    prefix = f"task:{stats.PREFIX[d.task_set]}"
+    task_sets = [prefix + t for t in d.tasks_drawn]
+    if d.layout == CURVE:
+        task_mean = cells[cells.unit_set.isin(task_sets)].groupby(["model", "region", "pct"], as_index=False).r.mean()
+        cells = pd.concat([cells, task_mean.assign(unit_set=TASK_MEAN)])[stats.CELL_COLUMNS]
+        shown = list(d.star_family)
+    else:
+        shown = [LANGLOC] + task_sets
+    stars = stats.star_table(cells, d.star_family, d.pcts, region_ids, Fdr(d.fdr))
+    drawn = cells[cells.unit_set.isin(shown + [RANDOM]) & cells.region.isin(region_ids) & cells.pct.isin(d.pcts)]
+    if d.layout == CURVE:
+        test = "Welch t, p" if d.fdr == Fdr.none else "one-sided Welch t, BH-FDR q"
         fig = size_curve.draw(
-            drawn, data.stars,
-            [(LANGLOC, "Langloc units", BLUE), (TASK_MEAN, f"Task-circuit units (mean of {n_tasks} tasks)", ORANGE)],
-            region_ids[0], config.percents, f"{config.dataset.value.capitalize()} · language network",
-            f"* (filled marker) better than random units, {test} < .05 across {n_models} LLMs. "
+            drawn, stars,
+            [(LANGLOC, "Langloc units", BLUE),
+             (TASK_MEAN, f"Task-circuit units (mean of {len(d.tasks_drawn)} tasks)", ORANGE)],
+            region_ids[0], d.pcts, f"{d.dataset.capitalize()} · language network",
+            f"* (filled marker) better than random units, {test} < .05 across {d.n_models} LLMs. "
             "Band = 95% CI across LLMs.")
     else:
-        items = _items(data)
-        layout = data.layout
-        fig = region_grid.draw(drawn, data.stars, items, data.regions, config.percents, layout.y_axis,
-                               layout.ylabel, layout.figsize, _legend_y(layout, len(items)))
-    source = drawn.merge(data.stars, on=["unit_set", "region", "pct"], how="left")
+        items = _items(d)
+        layout = LAYOUTS[(Dataset(d.dataset), Resolution(d.resolution), Aggregation(d.aggregation))]
+        fig = region_grid.draw(drawn, stars, items, list(d.regions), d.pcts, layout.y_axis, layout.ylabel,
+                               layout.figsize, _legend_y(layout, len(items)))
+    source = drawn.merge(stars, on=["unit_set", "region", "pct"], how="left")
     source["star"] = source.star.fillna(False).astype(bool)
-    return fig, source.sort_values(stats.CELL_COLUMNS[1:4] + ["model"]).reset_index(drop=True)
+    source = source.sort_values(stats.CELL_COLUMNS[1:4] + ["model"]).reset_index(drop=True)
+    return Drawing(fig, source, stars, d, results.files)
 
 
-def write(config_path: Path, out: Path, reference_results: Path | None = None) -> list[Path]:
-    fig, source = render(load_config(config_path), reference_results)
+def _plain(v):
+    if isinstance(v, Enum):
+        return v.value
+    if isinstance(v, (tuple, list)):
+        return [_plain(x) for x in v]
+    if isinstance(v, Mapping):
+        return {k: _plain(x) for k, x in v.items()}
+    return v
+
+
+def figure_dir(paths: Paths, stem: str, draft: bool = False) -> Path:
+    return paths.results / "figures" / (DRAFT if draft else "") / stem
+
+
+def _golden(stem: str, drawing: Drawing) -> dict:
+    d = drawing.description
+    row = manifest.golden_row(stem)
+    cells = drawing.source[drawing.source.unit_set != TASK_MEAN][stats.CELL_COLUMNS]
+    stars = None
+    if d.layout == GRID and d.pcts == manifest.GOLDEN_STAR_PCTS:
+        stars = drawing.stars.groupby("unit_set").star.sum().astype(int).to_dict()
+    status = manifest.compare_golden(manifest.load_golden(row), manifest.GOLDEN_SOURCE.get(d.results_dirs[0]),
+                                     cells, stars, d.fdr)
+    return {"row": row} | status
+
+
+def write(config_path: Path, paths: Paths, *, draft: bool = False,
+          repo: Path = manifest.REPO) -> tuple[dict, Description]:
+    """Render a config into its figure folder; -> (the manifest written there, the figure's description).
+
+    Refuses a config that git does not track in repo, unless draft, which renders into figures/_draft/.
+    """
+    config_path = Path(config_path).resolve()
+    tracked = manifest.is_tracked(config_path, repo)
+    if not tracked and not draft:
+        raise FigureError(f"{config_path} is not tracked by git: commit it under configs/ to render it, "
+                          "or pass --draft to render it into figures/_draft/")
+    config_dirty = tracked and manifest.is_modified(config_path, repo)
+    if config_dirty:
+        warnings.warn(f"{config_path.name} has uncommitted changes; the manifest records config_dirty", stacklevel=2)
+    config = load_config(config_path)
+    drawing = render(config, paths.reference_results)
+    stem = config_path.stem
+    out = figure_dir(paths, stem, draft)
     out.mkdir(parents=True, exist_ok=True)
-    stem = out / Path(config_path).stem
-    paths = [stem.with_suffix(".png"), stem.with_suffix(".pdf"), stem.with_suffix(".csv")]
-    for p in paths[:2]:
-        fig.savefig(p, bbox_inches="tight", dpi=DPI)
-    source.to_csv(paths[2], index=False)
-    return paths
+    for ext in ("png", "pdf"):
+        drawing.figure.savefig(out / f"{stem}.{ext}", bbox_inches="tight", dpi=DPI)
+    drawing.source.to_csv(out / f"{stem}.csv", index=False)
+    try:
+        rel = str(config_path.relative_to(Path(repo).resolve()))
+    except ValueError:
+        rel = str(config_path)
+    record = {
+        "figure": stem,
+        "draft": draft,
+        "config_path": rel,
+        "config": {f.name: _plain(getattr(config, f.name)) for f in fields(config)},
+        "config_sha256": manifest.sha256(config_path),
+        "config_dirty": config_dirty,
+        "description": _plain(asdict(drawing.description)),
+        "code": manifest.code_state(),
+        "inputs": [{"path": str(p), "sha256": manifest.sha256(p)} for p in drawing.inputs],
+        "golden": _golden(stem, drawing),
+        "rendered_at": datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
+    }
+    (out / "manifest.json").write_text(json.dumps(record, indent=1) + "\n")
+    import matplotlib.pyplot as plt
+    plt.close(drawing.figure)
+    return record, drawing.description
+
+
+def load_registry(repo: Path = manifest.REPO) -> dict[str, Path]:
+    """paper/figures.yaml: figure id -> config path, in paper order."""
+    raw = yaml.safe_load((Path(repo) / REGISTRY).read_text()) or {}
+    return {str(k): Path(repo) / v for k, v in raw.items()}
+
+
+def check(paths: Paths, repo: Path = manifest.REPO) -> list[tuple[str, str, str]]:
+    """[(kind, path, detail)]: orphan folders, stale manifests and registry entries without a config."""
+    registry = load_registry(repo)
+    problems = [("missing-config", str(p), f"paper/figures.yaml entry {fid!r}") for fid, p in registry.items()
+                if not p.exists()]
+    stems = {p.stem for p in registry.values()}
+    root = paths.results / "figures"
+    for folder in sorted(p for p in root.iterdir() if p.is_dir() and p.name != DRAFT) if root.is_dir() else []:
+        if folder.name not in stems:
+            problems.append(("orphan", str(folder), "no config in paper/figures.yaml has this stem"))
+            continue
+        man = folder / "manifest.json"
+        if not man.exists():
+            problems.append(("stale", str(folder), "no manifest.json"))
+            continue
+        record = json.loads(man.read_text())
+        config = Path(repo) / record["config_path"]
+        if not config.exists() or manifest.sha256(config) != record["config_sha256"]:
+            problems.append(("stale", str(man), f"{record['config_path']} changed since rendered_at "
+                                                f"{record['rendered_at']}; re-render it"))
+    return problems
+
+
+def _render_cmd(args, paths) -> int:
+    record, description = write(args.config, paths, draft=args.draft)
+    print(description)
+    print(f"golden {record['golden']['status']}: {record['golden']['detail']}")
+    print(figure_dir(paths, record["figure"], args.draft))
+    return 1 if record["golden"]["status"] == "FAIL" else 0
+
+
+def _all_cmd(args, paths) -> int:
+    failed = False
+    t_all = time.perf_counter()
+    for fid, config in load_registry().items():
+        t0 = time.perf_counter()
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                record, _ = write(config, paths)
+            status, detail = record["golden"]["status"], record["golden"]["detail"]
+            if record["config_dirty"]:
+                detail += " (config has uncommitted changes)"
+        except (FigureError, stats.MissingResults, ValueError, OSError) as e:
+            status, detail = "ERROR", str(e)
+        failed |= status in ("FAIL", "ERROR")
+        print(f"{status:9s} {fid:24s} {time.perf_counter() - t0:5.1f}s  {detail}", flush=True)
+    print(f"{len(load_registry())} figures in {time.perf_counter() - t_all:.1f}s -> {paths.results / 'figures'}")
+    return 1 if failed else 0
+
+
+def _check_cmd(args, paths) -> int:
+    problems = check(paths)
+    for kind, path, detail in problems:
+        print(f"{kind:14s} {path}  {detail}")
+    if not problems:
+        print(f"ok: {len(load_registry())} figures in paper/figures.yaml, no orphan or stale folder")
+    return 1 if problems else 0
+
+
+def _describe_cmd(args, paths) -> int:
+    print(describe(load_config(args.config), paths.reference_results))
+    return 0
 
 
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(prog="python -m residcircuits.figures", description=__doc__.splitlines()[0])
-    ap.add_argument("config", type=Path)
-    ap.add_argument("--out", type=Path, required=True)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("render", help="render one config into <results>/figures/<stem>/")
+    p.add_argument("config", type=Path)
+    p.add_argument("--draft", action="store_true", help="render an uncommitted config into figures/_draft/")
+    p.set_defaults(run=_render_cmd)
+    p = sub.add_parser("describe", help="print what the config draws; renders nothing")
+    p.add_argument("config", type=Path)
+    p.set_defaults(run=_describe_cmd)
+    sub.add_parser("all", help="render every figure in paper/figures.yaml").set_defaults(run=_all_cmd)
+    sub.add_parser("check", help="list orphan and stale figure folders").set_defaults(run=_check_cmd)
     args = ap.parse_args(argv)
     try:
-        for p in write(args.config, args.out):
-            print(p)
+        return args.run(args, load_paths())
+    except FigureError as e:
+        print(f"refused: {e}", file=sys.stderr)
     except stats.MissingResults as e:
         print(f"missing results: {e}", file=sys.stderr)
-        return 1
-    return 0
+    except ValueError as e:
+        print(f"invalid: {e}", file=sys.stderr)
+    return 1
 
 
 if __name__ == "__main__":
