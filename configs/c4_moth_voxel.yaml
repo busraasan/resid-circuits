@@ -1,0 +1,4 @@
+dataset: moth
+resolution: voxel
+task_selection: ttest
+task_set: lan

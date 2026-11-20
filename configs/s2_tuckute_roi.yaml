@@ -1,0 +1,4 @@
+dataset: tuckute
+resolution: roi
+task_selection: attribution
+task_set: phys

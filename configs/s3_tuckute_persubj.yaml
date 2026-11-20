@@ -1,0 +1,5 @@
+dataset: tuckute
+resolution: roi
+aggregation: persubj
+task_selection: attribution
+task_set: lan

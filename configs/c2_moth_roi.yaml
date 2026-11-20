@@ -1,0 +1,4 @@
+dataset: moth
+resolution: roi
+task_selection: attribution
+task_set: lan

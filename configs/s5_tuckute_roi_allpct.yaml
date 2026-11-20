@@ -1,0 +1,5 @@
+dataset: tuckute
+resolution: roi
+task_selection: attribution
+task_set: lan
+percents: [0.03125, 0.0625, 0.125, 0.25, 0.5, 1, 2, 5]
