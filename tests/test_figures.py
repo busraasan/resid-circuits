@@ -104,13 +104,17 @@ class Render(unittest.TestCase):
         key = ["unit_set", "region", "pct", "model"]
         pd.testing.assert_frame_equal(two.set_index(key), every.set_index(key).loc[two.set_index(key).index])
 
-    def test_voxel_grid_draws_the_tasks_its_results_hold_and_warns_about_the_rest(self):
-        with self.assertWarnsRegex(UserWarning, "moth_voxel_encode holds no results for requested lan tasks") as w:
-            s = self.source("c2_moth_voxel")
-        held = {"det_noun_agreement_irregular", "det_noun_agreement_regular", "hypernymy", "npi",
-                "subject_verb_agreement"}
-        self.assertEqual(self.lan_tasks(s), held)
-        for t in set(TASKS["lan"]) - held:
+    def test_voxel_grid_draws_every_lan_task(self):
+        self.assertEqual(self.lan_tasks(self.source("c2_moth_voxel")), set(TASKS["lan"]))
+
+    def test_grid_draws_the_tasks_its_results_hold_and_warns_about_the_rest(self):
+        # The phys results hold circuits for 6 of the 9 phys tasks: no model passed the other 3.
+        absent = {"phys_newton", "physics_buoyancy", "physics_stability"}
+        with self.assertWarnsRegex(UserWarning, "holds no results for requested phys tasks") as w:
+            s = self.source("s2_moth_roi")
+        drawn = {u.split("__", 1)[1] for u in s.unit_set.unique() if u.startswith("task:")}
+        self.assertEqual(drawn, set(TASKS["phys"]) - absent)
+        for t in absent:
             self.assertIn(t, str(w.warning))
 
     def test_tom_grids_draw_the_three_configured_tasks(self):

@@ -39,6 +39,11 @@ _SUFFIX = {
     (TaskSelection.attribution, TaskSet.phys): "_phys",
     (TaskSelection.ttest, TaskSet.lan): "_ttest",
 }
+# Sources that do not follow base + suffix. The Moth voxel Lan run with all 8 tasks replaced the 5-task run.
+_OVERRIDE = {
+    (Dataset.moth, Resolution.voxel, Aggregation.group, TaskSelection.attribution, TaskSet.lan):
+        ("moth_voxel_encode_lan8",),
+}
 
 
 class MissingResults(FileNotFoundError):
@@ -48,9 +53,12 @@ class MissingResults(FileNotFoundError):
 def results_dirs(config: Config) -> tuple[str, ...]:
     """The results subdirectories a config reads, in the order their files are concatenated."""
     key = (config.task_selection, config.task_set)
+    view = (config.dataset, config.resolution, config.aggregation)
+    if view + key in _OVERRIDE:
+        return _OVERRIDE[view + key]
     if key not in _SUFFIX:
         raise MissingResults(f"no results source registered for task_selection={key[0]}, task_set={key[1]}")
-    return tuple(base + _SUFFIX[key] for base in _BASE[(config.dataset, config.resolution, config.aggregation)])
+    return tuple(base + _SUFFIX[key] for base in _BASE[view])
 
 
 def _require_models(directory: Path, resolution: Resolution, models: Sequence[str]) -> None:
