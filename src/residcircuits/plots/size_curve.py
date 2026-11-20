@@ -3,7 +3,6 @@
 The band is the 95% CI of the difference across models; a filled marker and a star mark a set that beats random.
 """
 
-import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
@@ -14,6 +13,8 @@ from residcircuits.stats import RANDOM, ci95
 def draw(cells: pd.DataFrame, stars: pd.DataFrame, lines: list[tuple[str, str, str]], region: str,
          pcts: tuple[float, ...], title: str, note: str):
     """-> matplotlib Figure. lines: [(unit_set, label, colour)]."""
+    import matplotlib.pyplot as plt  # here, not at import: pyplot writes a font cache
+
     t = cells[cells.region == region].set_index(["pct", "model", "unit_set"]).r.unstack()
     starred = {(p, s) for p, s, x in stars[stars.region == region][["pct", "unit_set", "star"]].itertuples(index=False)
                if x}

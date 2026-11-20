@@ -1,6 +1,5 @@
 """Colours, labels and rc settings shared by every region figure (taken from the paper's figure scripts)."""
 
-import matplotlib.colors as mc
 import numpy as np
 
 BLUE, GREY, ORANGE = "#2a78d6", "#a3a29d", "#eb6834"
@@ -36,7 +35,9 @@ DPI = 300
 
 
 def shade(colour, f):
-    c = np.array(mc.to_rgb(colour))
+    from matplotlib.colors import to_rgb  # here, not at import: importing matplotlib creates its config dir
+
+    c = np.array(to_rgb(colour))
     return tuple(1 - f * (1 - c))
 
 

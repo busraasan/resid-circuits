@@ -6,10 +6,8 @@ The last grid slot holds the legends.
 
 from dataclasses import dataclass
 
-import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-from matplotlib.patches import Patch
 
 from residcircuits.plots.style import DPI, GRID, INK2, RC, SHADE, freeze_yticks, shade
 from residcircuits.stats import ci95
@@ -43,6 +41,9 @@ GAP = 0.3  # between unit sets, in bar widths
 def draw(cells: pd.DataFrame, stars: pd.DataFrame, items: list[Item], regions: list[tuple[str, str]],
          pcts: tuple[float, ...], y_axis, ylabel: str, figsize: tuple[float, float], legend_y: tuple[float, float]):
     """-> matplotlib Figure. cells: DataFrame[model, unit_set, region, pct, r]; stars: stats.star_table output."""
+    import matplotlib.pyplot as plt  # here, not at import: pyplot writes a font cache
+    from matplotlib.patches import Patch
+
     values = {k: g.r.dropna().to_numpy() for k, g in cells.groupby(["region", "pct", "unit_set"])}
     starred = {k for k, s in stars.set_index(["region", "pct", "unit_set"]).star.items() if s}
     ymax = np.nanmax([v.mean() + ci95(v) for (g, p, s), v in values.items()

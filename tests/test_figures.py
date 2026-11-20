@@ -3,6 +3,7 @@
 import dataclasses
 import json
 import os
+import pkgutil
 import subprocess
 import sys
 import tempfile
@@ -21,22 +22,28 @@ from test_stats import FIGURE_OF, SMALL, frozen_sources
 REPO = Path(__file__).resolve().parent.parent
 PATHS_FILE = Path(os.environ.get("RC_PATHS") or REPO / "paths.yaml")
 ENV = {**os.environ, "PYTHONPATH": str(REPO / "src"), "RC_PATHS": str(PATHS_FILE)}
-MODULES = ["residcircuits.stats", "residcircuits.figures", "residcircuits.plots.style",
-           "residcircuits.plots.region_grid", "residcircuits.plots.size_curve"]
-
-
 def cli(*args, cwd, env=ENV):
     return subprocess.run([sys.executable, "-m", "residcircuits.figures", *map(str, args)], cwd=cwd, env=env,
                           capture_output=True, text=True)
 
 
 class Imports(unittest.TestCase):
-    def test_importing_writes_nothing(self):
+    def test_importing_every_module_writes_nothing(self):
+        modules = [m.name for m in pkgutil.walk_packages([str(REPO / "src" / "residcircuits")], "residcircuits.")]
+        self.assertIn("residcircuits.plots.region_grid", modules)
         with tempfile.TemporaryDirectory() as tmp:
-            code = "; ".join(f"import {m}" for m in MODULES)
-            res = subprocess.run([sys.executable, "-c", code], cwd=tmp, env=ENV, capture_output=True, text=True)
+            cwd, home, results = (Path(tmp) / d for d in ("cwd", "home", "results"))
+            for d in (cwd, home, results):
+                d.mkdir()
+            paths = yaml.safe_load(PATHS_FILE.read_text()) if PATHS_FILE.exists() else {}
+            (Path(tmp) / "paths.yaml").write_text(yaml.safe_dump(paths | {"results": str(results)}))
+            env = {k: v for k, v in ENV.items() if not k.startswith(("XDG_", "MPL"))}
+            env |= {"HOME": str(home), "RC_PATHS": str(Path(tmp) / "paths.yaml"), "PYTHONDONTWRITEBYTECODE": "1"}
+            code = "; ".join(f"import {m}" for m in modules)
+            res = subprocess.run([sys.executable, "-c", code], cwd=cwd, env=env, capture_output=True, text=True)
             self.assertEqual(res.returncode, 0, res.stderr)
-            self.assertEqual(list(Path(tmp).iterdir()), [])
+            for d in (cwd, home, results):
+                self.assertEqual(list(d.rglob("*")), [], d.name)
 
 
 @unittest.skipUnless(PATHS_FILE.exists(), "needs paths.yaml to locate the reference results")
