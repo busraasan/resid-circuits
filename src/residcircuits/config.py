@@ -11,7 +11,7 @@ from pathlib import Path
 import yaml
 
 from residcircuits.paths import load_paths
-from residcircuits.registry import MODELS, PERCENTS
+from residcircuits.registry import MODELS, PERCENTS, TASKS
 
 
 class Dataset(StrEnum):
@@ -70,6 +70,7 @@ class Config:
     percents: tuple[float, ...]
     fdr: Fdr
     models: tuple[str, ...]
+    tasks: tuple[str, ...] | None = None  # task columns a figure draws; None draws every task of the task set
 
     def __post_init__(self):
         data = (self.dataset, self.resolution, self.aggregation)
@@ -82,6 +83,8 @@ class Config:
             raise ValueError(f"models-in-registry: unknown models {unknown}; known: {list(MODELS)}")
         if bad := [p for p in self.percents if p not in PERCENTS]:
             raise ValueError(f"percents-in-PERCENTS: {bad} not in {PERCENTS}")
+        if self.tasks is not None and (bad := [t for t in self.tasks if t not in TASKS[self.task_set]]):
+            raise ValueError(f"tasks-in-task-set: {bad} not in task set {self.task_set}: {list(TASKS[self.task_set])}")
 
 
 DEFAULTS = {
@@ -89,6 +92,7 @@ DEFAULTS = {
     "percents": (0.03125, 0.0625, 0.125),
     "fdr": "none",
     "models": tuple(MODELS),
+    "tasks": None,
 }
 
 _ENUMS = {
@@ -116,6 +120,8 @@ def load_config(path: str | Path) -> Config:
             raise ValueError(f"{name}: {values[name]!r} not in {[e.value for e in enum]}") from None
     values["percents"] = tuple(float(p) for p in values["percents"])
     values["models"] = tuple(values["models"])
+    if values["tasks"] is not None:
+        values["tasks"] = tuple(values["tasks"])
     return Config(**values)
 
 
@@ -124,6 +130,8 @@ def show(config_path: str) -> None:
     print(f"config: {config_path}")
     for f in fields(cfg):
         v = getattr(cfg, f.name)
+        if v is None:
+            v = f"every task of {cfg.task_set}"
         print(f"  {f.name}: {', '.join(map(str, v)) if isinstance(v, tuple) else v}")
     paths = load_paths()
     print("paths:")

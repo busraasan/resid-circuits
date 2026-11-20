@@ -1,4 +1,4 @@
-"""The 10 models of the release and the unit-set sizes, as one table each."""
+"""The 10 models of the release, the tasks of each task set and the unit-set sizes, as one table each."""
 
 from dataclasses import dataclass
 
@@ -32,3 +32,15 @@ PERCENTS = (0.03125, 0.0625, 0.125, 0.25, 0.5, 1, 2, 5)
 def k_of(pct: float, n_units: int) -> int:
     """AlKhamissi convention: int(pct / 100 * n_units)."""
     return int(pct / 100 * n_units)
+
+
+# Task names per task set, as the attribution and results directories spell them after the "<prefix>__".
+TASKS: dict[str, tuple[str, ...]] = {
+    "lan": ("anaphor_gender_agreement", "det_noun_agreement_irregular", "det_noun_agreement_regular",
+            "det_noun_agreement_with_adjective", "hypernymy", "npi", "subject_verb_agreement", "wug"),
+    "sem": ("animacy", "quantifiers", "binding"),
+    "tom": ("agent", "desires_goals", "emotion_fewshot", "norm_appropriate", "norm_moral", "primary_emotions",
+            "secondary_emotions", "social_interactions", "social_relations"),
+    "phys": ("phys_newton", "phys_prost", "physics_buoyancy", "physics_brightness", "physics_elasticity",
+             "physics_solubility", "physics_speed", "physics_stability", "physics_temperature"),
+}

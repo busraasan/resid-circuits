@@ -6,7 +6,7 @@ from pathlib import Path
 
 from residcircuits.config import Config, load_config
 from residcircuits.paths import load_paths
-from residcircuits.registry import MODELS, PERCENTS, k_of
+from residcircuits.registry import MODELS, PERCENTS, TASKS, k_of
 
 REPO = Path(__file__).resolve().parents[1]
 PATHS_FILE = Path(os.environ.get("RC_PATHS") or REPO / "paths.yaml")
@@ -45,6 +45,12 @@ class InvalidConfigs(unittest.TestCase):
     def test_unknown_key(self):
         self.assert_rejected("dataset: moth\nresolution: roi\nselection: langloc\n" + BASE, "known-keys")
 
+    def test_unknown_task(self):
+        self.assert_rejected("dataset: moth\nresolution: roi\ntasks: [svagreement]\n" + BASE, "tasks-in-task-set")
+
+    def test_task_from_another_set(self):
+        self.assert_rejected("dataset: moth\nresolution: roi\ntasks: [npi, animacy]\n" + BASE, "tasks-in-task-set")
+
     def test_direct_construction_is_validated(self):
         with self.assertRaisesRegex(ValueError, "ALLOWED_DATA"):
             Config("tuckute", "voxel", "group", "attribution", "lan", (0.0625,), "none", ("gpt2-xl",))
@@ -68,6 +74,11 @@ class Defaults(unittest.TestCase):
         self.assertEqual(cfg.percents, (0.03125, 0.0625, 0.125))
         self.assertEqual(cfg.fdr, "none")
         self.assertEqual(cfg.models, tuple(MODELS))
+        self.assertIsNone(cfg.tasks)
+
+    def test_tasks_parse_to_a_tuple(self):
+        cfg = load_config(write_yaml("dataset: moth\nresolution: roi\ntasks: [npi, wug]\n" + BASE))
+        self.assertEqual(cfg.tasks, ("npi", "wug"))
 
 
 class Registry(unittest.TestCase):
@@ -87,6 +98,9 @@ class Registry(unittest.TestCase):
         )
         reference = ast.literal_eval(node)
         self.assertEqual({a: m.hf_name for a, m in MODELS.items()}, reference)
+
+    def test_task_set_sizes(self):
+        self.assertEqual({k: len(v) for k, v in TASKS.items()}, {"lan": 8, "sem": 3, "tom": 9, "phys": 9})
 
     def test_k_of(self):
         self.assertEqual(PERCENTS, (0.03125, 0.0625, 0.125, 0.25, 0.5, 1, 2, 5))
