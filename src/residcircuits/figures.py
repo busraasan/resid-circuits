@@ -8,18 +8,19 @@ draws the region grid.
 
 import argparse
 import sys
+import warnings
 from dataclasses import dataclass
 from pathlib import Path
 
 import pandas as pd
 
 from residcircuits import stats
-from residcircuits.config import Aggregation, Config, Dataset, Fdr, Resolution, TaskSet, load_config
+from residcircuits.config import Aggregation, Config, Dataset, Fdr, Resolution, load_config
 from residcircuits.paths import load_paths
 from residcircuits.plots import region_grid, size_curve
 from residcircuits.plots.region_grid import Item
 from residcircuits.plots.style import BLUE, DPI, GREY, ORANGE, task_styles
-from residcircuits.registry import PERCENTS
+from residcircuits.registry import PERCENTS, TASKS
 from residcircuits.stats import LANGLOC, RANDOM
 
 TASK_MEAN = "task_mean"
@@ -59,17 +60,25 @@ def is_size_curve(config: Config) -> bool:
     return config.percents == PERCENTS
 
 
-def selects_tasks(config: Config) -> bool:
-    """The Moth ROI syntactic figure shows only the tasks that beat random somewhere in it."""
-    return (config.dataset, config.resolution, config.aggregation, config.task_set) == \
-        (Dataset.moth, Resolution.roi, Aggregation.group, TaskSet.lan)
+def drawn_tasks(config: Config, held: list[str]) -> list[str]:
+    """The task:* sets a grid draws: the config's tasks (every task of the set by default) that the results hold.
+
+    Warns, naming them, about requested tasks the results lack.
+    """
+    prefix = f"task:{stats.PREFIX[config.task_set]}"
+    requested = [prefix + t for t in (config.tasks or TASKS[config.task_set])]
+    if missing := [s.removeprefix(prefix) for s in requested if s not in held]:
+        dirs = ", ".join(stats.results_dirs(config))
+        warnings.warn(f"{dirs} holds no results for requested {config.task_set} tasks {missing}; "
+                      "drawing the tasks it holds", stacklevel=2)
+    return [s for s in requested if s in held]
 
 
 @dataclass(frozen=True)
 class FigureData:
     cells: pd.DataFrame  # [model, unit_set, region, pct, r], every set of the figure's test family plus random
-    stars: pd.DataFrame  # stats.star_table over the whole test family
-    shown: list[str]  # unit sets drawn, left to right, random excluded
+    stars: pd.DataFrame  # stats.star_table over the whole test family: langloc and every task the results hold
+    shown: list[str]  # unit sets drawn, random excluded; a subset of the family, so drawing fewer keeps the stars
     regions: list[tuple[str, str]]
     layout: Layout
 
@@ -85,10 +94,7 @@ def figure_data(config: Config, reference_results: Path) -> FigureData:
     else:
         regions, family = layout.regions, [LANGLOC] + tasks
     stars = stats.star_table(cells, family, config.percents, [r for r, _ in regions], config.fdr)
-    shown = family
-    if selects_tasks(config) and not is_size_curve(config):
-        won = set(stars[stars.star].unit_set)
-        shown = [LANGLOC] + [t for t in tasks if t in won]
+    shown = family if is_size_curve(config) else [LANGLOC] + drawn_tasks(config, tasks)
     return FigureData(cells, stars, shown, regions, layout)
 
 

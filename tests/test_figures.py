@@ -15,6 +15,7 @@ import yaml
 from residcircuits import figures
 from residcircuits.config import Fdr, load_config
 from residcircuits.paths import load_paths
+from residcircuits.registry import TASKS
 from test_stats import FIGURE_OF, SMALL, frozen_sources
 
 REPO = Path(__file__).resolve().parent.parent
@@ -85,16 +86,32 @@ class Render(unittest.TestCase):
         self.assertIn("missing results", res.stderr)
         self.assertIn("encoding_moth_ttest", res.stderr)
 
-    def test_moth_syntactic_grid_shows_tasks_that_beat_random(self):
-        shown = set(self.source("c2_moth_roi").unit_set)
-        self.assertEqual(shown, {"langloc_last", "rand_alk", "task:Lan__det_noun_agreement_irregular",
-                                 "task:Lan__det_noun_agreement_regular", "task:Lan__hypernymy", "task:Lan__npi",
-                                 "task:Lan__subject_verb_agreement"})
+    def lan_tasks(self, source):
+        return {u.removeprefix("task:Lan__") for u in source.unit_set.unique() if u.startswith("task:")}
 
-    def test_tuckute_grid_shows_every_task_of_the_set(self):
-        s = self.source("c2_tuckute_roi")
-        self.assertEqual(sum(u.startswith("task:Lan__") for u in s.unit_set.unique()), 8)
-        self.assertEqual(s.region.nunique(), 7)
+    def test_moth_and_tuckute_grids_draw_every_lan_task_by_default(self):
+        for stem, n_regions in (("c2_moth_roi", 8), ("c2_tuckute_roi", 7)):
+            with self.subTest(stem):
+                s = self.source(stem)
+                self.assertEqual(self.lan_tasks(s), set(TASKS["lan"]))
+                self.assertEqual(s.region.nunique(), n_regions)
+
+    def test_drawing_fewer_tasks_keeps_their_stars(self):
+        config = load_config(REPO / "configs" / "c2_moth_roi.yaml")
+        every = figures.render(config, self.root)[1]
+        two = figures.render(dataclasses.replace(config, tasks=("npi", "hypernymy")), self.root)[1]
+        self.assertEqual(self.lan_tasks(two), {"npi", "hypernymy"})
+        key = ["unit_set", "region", "pct", "model"]
+        pd.testing.assert_frame_equal(two.set_index(key), every.set_index(key).loc[two.set_index(key).index])
+
+    def test_voxel_grid_draws_the_tasks_its_results_hold_and_warns_about_the_rest(self):
+        with self.assertWarnsRegex(UserWarning, "moth_voxel_encode holds no results for requested lan tasks") as w:
+            s = self.source("c2_moth_voxel")
+        held = {"det_noun_agreement_irregular", "det_noun_agreement_regular", "hypernymy", "npi",
+                "subject_verb_agreement"}
+        self.assertEqual(self.lan_tasks(s), held)
+        for t in set(TASKS["lan"]) - held:
+            self.assertIn(t, str(w.warning))
 
     def test_size_curve_compares_langloc_and_task_mean_on_the_language_network(self):
         s = self.source("s5_moth_roi_allpct")
