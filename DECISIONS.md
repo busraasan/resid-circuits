@@ -1,0 +1,38 @@
+# Decision log
+
+Decisions about the analysis and the release, newest last. Each entry says what was decided and why. Add an entry
+when a choice changes what the paper shows or how a result is computed. Output logs and run records do not belong
+here.
+
+## 2026-11-20
+
+- **Release scope.** The priority paper is langloc units vs task circuits in the residual stream, with both unit
+  selection methods. Scope rows C1 to C5 and S1 to S5 are in `RELEASE_SCOPE.md`. It is built from the newest figures
+  in `paper_draft/figures`, not from the older `.tex` draft.
+- **Resolution.** ROI and voxel level. Voxel exists only for Moth, because Tuckute releases ROI-averaged data only.
+- **Surface (fsaverage) results are skipped for now (S6).**
+- **Old code is the archive.** `hp_encoding_pipeline` is frozen at tag `pre-cleanup-2026-11-20` and never refactored.
+  Useful parts are copied into this repo. The old results stay the golden source until PR-11 passes.
+- **Two reproduction tiers.** Tier A regenerates figures from cached results on CPU. Tier B reruns from model
+  weights on GPU. Where the cached results are hosted is still open.
+- **Multiple-comparison correction is a config option** (`fdr: none | bh`). The default waits on the supervisor.
+- **Langloc units are always the AlKhamissi localizer t-test** (sentences vs nonwords, last token). They are the
+  fixed baseline, so the config has no field for them.
+- **Task-unit t-test contrast is well-formed vs ill-formed.** The prompt is followed by the correct word or by the
+  incorrect word, measured at the last token of that word. Clean vs corrupted prompts cannot be the two conditions:
+  "clean" is plural in only 35% of subject-verb items, and in wug the clean and corrupted prompt sets are identical,
+  which gives t = 0 exactly.
+- **BLiMP semantic tasks use LLM_Modularity's single-answer mode.** Only paradigms with a shared continuation after
+  the minimal-pair difference are used: animacy, quantifiers and binding.
+- **ToM and phys tasks are evaluated on raw text** (`--force-base`), like the Lan tasks, with no chat template.
+- **The config accepts a t-test selection for any task set**, and voxel configs accept every size. Defaults stay at
+  the three smallest sizes. A stage fails when the results it needs are missing.
+- **Golden tolerance is 1e-6 on r.** Two runs of the same GPU encoder differed by at most 4.1e-10 over 52,800
+  values (`plan_tools/measure_rerun_drift.py`).
+- **Goldens are refrozen only on purpose,** in a commit of their own, and only by adding records. The phys
+  attribution runs finished after the first freeze, so `accuracies` and the Tuckute half of S2 were refrozen.
+- **Figure task columns.** Every region figure shows all 8 Lan tasks, for Moth and Tuckute alike. The old Moth rule
+  ("show only tasks with a star") is dropped, because choosing columns by significance biases the figure. The Moth
+  voxel results hold only 5 Lan tasks, so a voxel run for the other 3 is needed.
+- **ToM figures show 3 tasks for now:** emotion inference (8 models), moral norms (5) and social appropriateness (5).
+  The other 3 ToM tasks have circuits in only 1 or 2 models, which allows no error bar and no test against random.
