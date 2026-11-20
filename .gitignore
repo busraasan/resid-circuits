@@ -1,0 +1,19 @@
+# code-only repository: data, results, model caches and run outputs stay outside git
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+results/
+data/
+logs/
+*.npy
+*.npz
+*.pt
+*.safetensors
+*.pkl
+*.h5
+*.csv
+*.png
+*.pdf
+*.out
+*.err
+.env
