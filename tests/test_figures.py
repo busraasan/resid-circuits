@@ -10,6 +10,7 @@ import unittest
 from pathlib import Path
 
 import pandas as pd
+import yaml
 
 from residcircuits import figures
 from residcircuits.config import Fdr, load_config
@@ -23,8 +24,8 @@ MODULES = ["residcircuits.stats", "residcircuits.figures", "residcircuits.plots.
            "residcircuits.plots.region_grid", "residcircuits.plots.size_curve"]
 
 
-def cli(*args, cwd):
-    return subprocess.run([sys.executable, "-m", "residcircuits.figures", *map(str, args)], cwd=cwd, env=ENV,
+def cli(*args, cwd, env=ENV):
+    return subprocess.run([sys.executable, "-m", "residcircuits.figures", *map(str, args)], cwd=cwd, env=env,
                           capture_output=True, text=True)
 
 
@@ -72,8 +73,14 @@ class Render(unittest.TestCase):
 
     def test_missing_results_exit_1_naming_the_dir(self):
         with tempfile.TemporaryDirectory() as tmp:
-            res = cli(REPO / "configs" / "c4_moth_roi.yaml", "--out", tmp, cwd=REPO)
-            self.assertEqual(list(Path(tmp).iterdir()), [])
+            root, out = Path(tmp) / "results", Path(tmp) / "out"
+            (root / "encoding_moth_ttest").mkdir(parents=True)
+            (root / "encoding_moth_ttest" / "gpt2-xl.csv").touch()
+            paths = yaml.safe_load(PATHS_FILE.read_text()) | {"reference_results": str(root)}
+            (Path(tmp) / "paths.yaml").write_text(yaml.safe_dump(paths))
+            res = cli(REPO / "configs" / "c4_moth_roi.yaml", "--out", out, cwd=REPO,
+                      env=ENV | {"RC_PATHS": str(Path(tmp) / "paths.yaml")})
+            self.assertFalse(out.exists())
         self.assertEqual(res.returncode, 1)
         self.assertIn("missing results", res.stderr)
         self.assertIn("encoding_moth_ttest", res.stderr)

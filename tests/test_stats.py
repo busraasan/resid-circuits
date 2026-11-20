@@ -3,6 +3,7 @@
 import dataclasses
 import json
 import os
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -110,15 +111,14 @@ class MatchesGoldens(unittest.TestCase):
                 worst = max(abs(got[k] - want[k]) for k in want)
                 self.assertLessEqual(worst, tol)
 
-    def test_pending_source_raises_naming_its_dir(self):
-        for row, name, src, _ in frozen_sources():
-            if src["status"] == "frozen":
-                continue
-            with self.subTest(row=row, source=name):
-                cfg = self.config(FIGURE_OF[(row, name)])
-                with self.assertRaises(stats.MissingResults) as e:
-                    stats.load_cells(cfg, self.root)
-                self.assertIn(stats.results_dirs(cfg)[0], str(e.exception))
+    def test_absent_results_raise_naming_the_dir(self):
+        with tempfile.TemporaryDirectory() as empty:
+            for row, name, _, _ in frozen_sources():
+                with self.subTest(row=row, source=name):
+                    cfg = self.config(FIGURE_OF[(row, name)])
+                    with self.assertRaises(stats.MissingResults) as e:
+                        stats.load_cells(cfg, Path(empty))
+                    self.assertIn(stats.results_dirs(cfg)[0], str(e.exception))
 
 
 if __name__ == "__main__":
