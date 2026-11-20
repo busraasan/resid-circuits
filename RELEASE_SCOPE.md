@@ -34,7 +34,7 @@ here deliberately. Results and data stay on disk and are read through a paths co
 
 | ID | What | Figure | Status 2026-11-20 |
 |---|---|---|---|
-| S1 | Social (ToM) circuits: never above random, often below | `..._acl_all_tom` (Moth + Tuckute) | ready (n = 5-8 LLMs per task) |
+| S1 | Social (ToM) circuits: never significantly above random in paired tests over all sizes (0 of 168 Tuckute and 0 of 192 Moth tests), and often below random at larger sizes. The Moth figure shows one uncorrected Welch star (moral norms, IFG). | `..._acl_all_tom` (Moth + Tuckute) | ready (n = 5-8 LLMs per task) |
 | S2 | Physical-reasoning circuits | `..._acl_all_phys` | running |
 | S3 | Tuckute per-subject, AngG on 9 subjects | `fig_tuckute_resid_smallk_acl_all_persubj` | ready |
 | S4 | Tuckute 7 language regions + pooled whole-brain mean | `fig_tuckute_resid_smallk_acl_wholebrain` | ready |
