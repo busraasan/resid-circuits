@@ -63,15 +63,20 @@ ROWS = {
 CELL_COLUMNS = ["model", "unit_set", "region", "pct", "r"]
 
 
-def model_files(results_root, source):
-    """Model result files of a source; for per-subject Tuckute, those present in both of its directories."""
+def model_files(results_root, source, models=None):
+    """Model result files of a source (of `models` only, if given); for per-subject Tuckute, those present in both
+    of its directories."""
     subdir, kind = SOURCES[source]
     root = Path(results_root)
+
+    def glob(pattern):
+        return [f for f in sorted(root.glob(pattern)) if models is None or f.stem in models]
+
     if kind == "moth_voxel":
-        return sorted(root.glob(f"{subdir}/*.npz"))
-    files = sorted(root.glob(f"{subdir}/*.csv"))
+        return glob(f"{subdir}/*.npz")
+    files = glob(f"{subdir}/*.csv")
     if kind == "tuckute_persubj":
-        angg = sorted(root.glob(f"{subdir}_angg/*.csv"))
+        angg = glob(f"{subdir}_angg/*.csv")
         return files if len(files) <= len(angg) else angg
     return files
 
@@ -169,13 +174,17 @@ def _rows(df):
     return [[str(m), str(u), str(g), float(p), float(r)] for m, u, g, p, r in df[CELL_COLUMNS].itertuples(index=False)]
 
 
-def encoding_source(results_root, source, task_prefix):
-    """One encoding source of a row: cells restricted to langloc_last, rand_alk and task:<prefix>*, plus stars."""
-    n = len(model_files(results_root, source))
-    if n < len(MODELS):
+def encoding_source(results_root, source, task_prefix, models=None):
+    """One encoding source of a row: cells restricted to langloc_last, rand_alk and task:<prefix>*, plus stars.
+
+    With `models`, only those models' cells and no stars (stars are tests across all models)."""
+    n = len(model_files(results_root, source, models))
+    if n < len(models or MODELS):
         return {"status": "pending", "n_models": n}
     cells = cell_table(str(results_root), source)
     cells = cells[cells.unit_set.isin(["langloc_last", "rand_alk"]) | cells.unit_set.str.startswith(f"task:{task_prefix}")]
+    if models is not None:
+        return {"status": "frozen", "n_models": n, "cells": _rows(cells[cells.model.isin(models)])}
     regions = STAR_REGIONS[SOURCES[source][1]]
     return {"status": "frozen", "n_models": n, "cells": _rows(cells),
             "stars": {fdr: star_counts(cells, task_prefix, regions, fdr=fdr) for fdr in ("none", "bh")}}
@@ -205,12 +214,12 @@ def _paired_p(a, b):
     return p / 2 if a.mean() > b.mean() else 1.0
 
 
-def overlap_source(results_root):
+def overlap_source(results_root, models=MODELS):
     """C5: langloc-vs-task top-k overlap fractions with the random null, their stars, and unique fractions."""
     root = Path(results_root)
     frac = {}
     uniq = {(pct, n): [] for pct in UNIQUE_PCTS for n in ("langloc",) + LAN_TASKS}
-    for model in MODELS:
+    for model in models:
         loc, orders, u = _unit_orders(root, model)
         for pct in OVERLAP_PCTS:
             k = k_of(pct, u)
@@ -231,9 +240,9 @@ def overlap_source(results_root):
     cells = [[m, t, float(p), float(v)] for (m, t, p), v in sorted(frac.items())]
     tests = []
     for pct in OVERLAP_PCTS:
-        null = np.array([frac[(m, "rand_null", pct)] for m in MODELS]) * 100
+        null = np.array([frac[(m, "rand_null", pct)] for m in models]) * 100
         for task in LAN_TASKS:
-            vals = np.array([frac.get((m, task, pct), np.nan) for m in MODELS]) * 100
+            vals = np.array([frac.get((m, task, pct), np.nan) for m in models]) * 100
             ok = ~np.isnan(vals)
             tests.append((task, _paired_p(vals[ok], null[ok])))
     none = dict.fromkeys(LAN_TASKS, 0)
@@ -244,7 +253,7 @@ def overlap_source(results_root):
     for (task, _), q in zip(valid, stats.false_discovery_control([p for _, p in valid], method="bh")):
         bh[task] += int(q < ALPHA)
     unique = [[float(p), n, float(np.mean(v))] for (p, n), v in uniq.items()]
-    return {"status": "frozen", "n_models": len(MODELS), "cells": cells, "unique": unique,
+    return {"status": "frozen", "n_models": len(models), "cells": cells, "unique": unique,
             "stars": {"none": none, "bh": bh}}
 
 
@@ -274,14 +283,16 @@ def ttest_selection_source(results_root):
             "cells": _json_fields(paths, TTEST_FIELDS)}
 
 
-def compute_row(results_root, row):
-    """{source name: {"status", "n_models", "cells", ["unique"], ["stars"]}} for one scope row."""
+def compute_row(results_root, row, models=None):
+    """{source name: {"status", "n_models", "cells", ["unique"], ["stars"]}} for one scope row.
+
+    With `models`, encoding and overlap sources are computed from those models alone."""
     spec = ROWS[row]
     if spec[0] == "encoding":
         _, prefix, sources = spec
-        return {s: encoding_source(results_root, s, prefix) for s in sources}
+        return {s: encoding_source(results_root, s, prefix, models) for s in sources}
     if spec[0] == "overlap":
-        return {"overlap_lan": overlap_source(results_root)}
+        return {"overlap_lan": overlap_source(results_root, models or MODELS)}
     if spec[0] == "accuracies":
         return {"attribution": accuracies_source(results_root)}
     return {"tasksel_ttest": ttest_selection_source(results_root)}
