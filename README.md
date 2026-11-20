@@ -5,7 +5,9 @@ network? This repository is the clean, config-driven release of that analysis: 1
 (Moth story listening, Tuckute 2024 sentences), ROI and voxel level, and two ways of selecting units
 (attribution patching and a localizer t-test).
 
-Status: empty scaffold. The scope this repo must reproduce is in [RELEASE_SCOPE.md](RELEASE_SCOPE.md).
+Status: in progress. The figure layer (Tier A) reproduces every paper figure from the cached reference results; the
+compute stages are being rebuilt. The scope is in [RELEASE_SCOPE.md](RELEASE_SCOPE.md), the build order in
+[PLAN.md](PLAN.md), and the repo rules in [CLAUDE.md](CLAUDE.md).
 
 ## Figures
 
