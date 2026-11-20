@@ -1,0 +1,20 @@
+{
+ "row": "S2",
+ "frozen": "2026-11-20",
+ "reference": {
+  "repo": "hp_encoding_pipeline",
+  "tag": "pre-cleanup-2026-11-20",
+  "results_root": "/dais/u/basan/hp_encoding_pipeline/alk_exact/results"
+ },
+ "tolerance_r": 1e-06,
+ "sources": {
+  "tuckute_roi_phys": {
+   "status": "pending",
+   "n_models": 0
+  },
+  "moth_roi_phys": {
+   "status": "pending",
+   "n_models": 0
+  }
+ }
+}
