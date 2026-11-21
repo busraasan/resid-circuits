@@ -190,6 +190,8 @@ class PaperFigures(unittest.TestCase):
             with self.subTest(fid):
                 d = figures.describe(load_config(config), root)
                 self.assertEqual(self.records[fid]["description"], json.loads(json.dumps(dataclasses.asdict(d))))
+                if not isinstance(d, figures.Description):
+                    continue  # overlap figures: tests/test_overlap.py checks what they drew
                 csv = pd.read_csv(self.paths.results / "figures" / config.stem / f"{config.stem}.csv")
                 self.assertEqual(sorted(csv.region.unique()), sorted(r for r, _ in d.regions))
                 self.assertEqual(sorted(csv.pct.unique()), sorted(d.pcts))

@@ -124,7 +124,7 @@ class Registry(unittest.TestCase):
 class Files(unittest.TestCase):
     def test_every_config_loads(self):
         files = sorted((REPO / "configs").glob("*.yaml"))
-        self.assertEqual(len(files), 17)
+        self.assertEqual(len(files), 21)
         for f in files:
             with self.subTest(f.name):
                 load_config(f)

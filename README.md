@@ -28,3 +28,8 @@ results file read, and the golden check (PASS, FAIL or NO_GOLDEN). Rendering aga
 - `all` prints one line per figure with its golden status and exits 1 if any figure fails.
 - `check` exits 1 on a folder whose stem is not in `paper/figures.yaml`, a manifest whose config changed since it
   was rendered, or an entry in `paper/figures.yaml` whose config does not exist.
+
+Most configs are encoding figures: a dataset, a resolution and a task set, drawn as a region grid (or as a size
+curve when they list all 8 sizes). A config with a `figure` key draws unit-set overlap from the rankings instead
+(C5). `figure: overlap` draws langloc vs each Lan task, one panel per size, with stars for overlap above random
+sets (`fdr: none | bh`). `figure: chord` draws every pair of sets at one size, with each set's unique share.
