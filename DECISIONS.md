@@ -49,3 +49,10 @@ here.
   The old repo grew 15 variants of one figure family across 7 figure folders.
 - **Repo rules live in `CLAUDE.md` with what enforces each one.** A rule that keeps being broken gets a check, not
   more text.
+
+## 2026-11-21
+
+- **New encoders reproduce the goldens, and GPU type does not matter at the golden level.** PR-6 encoders fed the
+  reference features and rankings pass every gpt2-large cell. Reference runs on H200 (Hopper) and reruns on B200
+  (Blackwell) differ by at most 1.1e-9 in r for ROI encodings and 3e-8 per voxel, all inside the 1e-6 tolerance. A
+  reader may use either GPU type.
