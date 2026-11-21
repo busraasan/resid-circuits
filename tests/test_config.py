@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from residcircuits.config import Config, load_config
+from residcircuits.config import Config, OverlapConfig, load_config
 from residcircuits.paths import load_paths
 from residcircuits.registry import MODELS, PERCENTS, TASKS, k_of
 
@@ -51,6 +51,13 @@ class InvalidConfigs(unittest.TestCase):
     def test_task_from_another_set(self):
         self.assert_rejected("dataset: moth\nresolution: roi\ntasks: [npi, animacy]\n" + BASE, "tasks-in-task-set")
 
+    def test_chord_with_two_sizes_or_a_test(self):
+        self.assert_rejected("figure: chord\npercents: [1, 5]\n", "chord-one-size")
+        self.assert_rejected("figure: chord\npercents: [1]\nfdr: bh\n", "chord-one-size")
+
+    def test_overlap_config_takes_no_dataset(self):
+        self.assert_rejected("figure: overlap\ndataset: moth\n", "known-keys")
+
     def test_direct_construction_is_validated(self):
         with self.assertRaisesRegex(ValueError, "ALLOWED_DATA"):
             Config("tuckute", "voxel", "group", "attribution", "lan", (0.0625,), "none", ("gpt2-xl",))
@@ -75,6 +82,13 @@ class Defaults(unittest.TestCase):
         self.assertEqual(cfg.fdr, "none")
         self.assertEqual(cfg.models, tuple(MODELS))
         self.assertIsNone(cfg.tasks)
+
+    def test_overlap_defaults_to_the_four_paper_sizes_uncorrected(self):
+        cfg = load_config(write_yaml("figure: overlap\n"))
+        self.assertIsInstance(cfg, OverlapConfig)
+        self.assertEqual(cfg.percents, (0.03125, 0.0625, 1.0, 5.0))
+        self.assertEqual(cfg.fdr, "none")
+        self.assertEqual(cfg.models, tuple(MODELS))
 
     def test_tasks_parse_to_a_tuple(self):
         cfg = load_config(write_yaml("dataset: moth\nresolution: roi\ntasks: [npi, wug]\n" + BASE))

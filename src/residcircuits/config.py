@@ -1,4 +1,8 @@
-"""Typed run config: one frozen dataclass, one validity table, parsed from YAML at the boundary.
+"""Typed figure configs, parsed from YAML at the boundary.
+
+A config without a `figure` key is an encoding Config (region grid or size curve). `figure: overlap` or
+`figure: chord` is an OverlapConfig: unit-set overlap among langloc and the Lan task circuits, read from the
+rankings alone.
 
     python -m residcircuits.config show <config.yaml>
 """
@@ -49,6 +53,11 @@ class Fdr(StrEnum):
     bh = "bh"
 
 
+class Figure(StrEnum):
+    overlap = "overlap"  # langloc vs each task: overlap bars per size, tested against random sets
+    chord = "chord"  # every pair of langloc and the tasks at one size, with each set's unique share
+
+
 # The (dataset, resolution, aggregation) combinations that have data.
 # Tuckute releases ROI-averaged data only; per-subject and whole-brain views exist only for Tuckute.
 ALLOWED_DATA = {
@@ -58,6 +67,13 @@ ALLOWED_DATA = {
     (Dataset.tuckute, Resolution.roi, Aggregation.persubj),
     (Dataset.tuckute, Resolution.roi, Aggregation.wholebrain),
 }
+
+
+def _check_models_and_percents(models, percents):
+    if unknown := [m for m in models if m not in MODELS]:
+        raise ValueError(f"models-in-registry: unknown models {unknown}; known: {list(MODELS)}")
+    if bad := [p for p in percents if p not in PERCENTS]:
+        raise ValueError(f"percents-in-PERCENTS: {bad} not in {PERCENTS}")
 
 
 @dataclass(frozen=True)
@@ -79,12 +95,25 @@ class Config:
                 f"ALLOWED_DATA: (dataset, resolution, aggregation) = {tuple(map(str, data))} has no data; "
                 f"allowed: {sorted(tuple(map(str, d)) for d in ALLOWED_DATA)}"
             )
-        if unknown := [m for m in self.models if m not in MODELS]:
-            raise ValueError(f"models-in-registry: unknown models {unknown}; known: {list(MODELS)}")
-        if bad := [p for p in self.percents if p not in PERCENTS]:
-            raise ValueError(f"percents-in-PERCENTS: {bad} not in {PERCENTS}")
+        _check_models_and_percents(self.models, self.percents)
         if self.tasks is not None and (bad := [t for t in self.tasks if t not in TASKS[self.task_set]]):
             raise ValueError(f"tasks-in-task-set: {bad} not in task set {self.task_set}: {list(TASKS[self.task_set])}")
+
+
+@dataclass(frozen=True)
+class OverlapConfig:
+    """Overlap of the top-k units of langloc and of the 8 Lan attribution circuits. Reads no brain data."""
+
+    figure: Figure
+    percents: tuple[float, ...]
+    fdr: Fdr  # the overlap bars' star test; the chord draws no test
+    models: tuple[str, ...]
+
+    def __post_init__(self):
+        _check_models_and_percents(self.models, self.percents)
+        if self.figure == Figure.chord and (len(self.percents) != 1 or self.fdr != Fdr.none):
+            raise ValueError(f"chord-one-size: a chord draws one size and no test; got percents={self.percents}, "
+                             f"fdr={self.fdr}")
 
 
 DEFAULTS = {
@@ -95,7 +124,14 @@ DEFAULTS = {
     "tasks": None,
 }
 
+OVERLAP_DEFAULTS = {
+    "percents": (0.03125, 0.0625, 1, 5),
+    "fdr": "none",
+    "models": tuple(MODELS),
+}
+
 _ENUMS = {
+    "figure": Figure,
     "dataset": Dataset,
     "resolution": Resolution,
     "aggregation": Aggregation,
@@ -105,24 +141,27 @@ _ENUMS = {
 }
 
 
-def load_config(path: str | Path) -> Config:
+def load_config(path: str | Path) -> Config | OverlapConfig:
     raw = yaml.safe_load(Path(path).read_text()) or {}
-    names = [f.name for f in fields(Config)]
+    cls, defaults = (OverlapConfig, OVERLAP_DEFAULTS) if "figure" in raw else (Config, DEFAULTS)
+    names = [f.name for f in fields(cls)]
     if unknown := sorted(set(raw) - set(names)):
         raise ValueError(f"known-keys: unknown keys {unknown}; known: {names}")
-    values = {**DEFAULTS, **raw}
+    values = {**defaults, **raw}
     if absent := [n for n in names if n not in values]:
         raise ValueError(f"required-keys: missing {absent}")
     for name, enum in _ENUMS.items():
+        if name not in values:
+            continue
         try:
             values[name] = enum(values[name])
         except ValueError:
             raise ValueError(f"{name}: {values[name]!r} not in {[e.value for e in enum]}") from None
     values["percents"] = tuple(float(p) for p in values["percents"])
     values["models"] = tuple(values["models"])
-    if values["tasks"] is not None:
+    if values.get("tasks") is not None:
         values["tasks"] = tuple(values["tasks"])
-    return Config(**values)
+    return cls(**values)
 
 
 def show(config_path: str) -> None:
