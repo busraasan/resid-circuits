@@ -44,3 +44,31 @@ TASKS: dict[str, tuple[str, ...]] = {
     "phys": ("phys_newton", "phys_prost", "physics_buoyancy", "physics_brightness", "physics_elasticity",
              "physics_solubility", "physics_speed", "physics_stability", "physics_temperature"),
 }
+
+
+@dataclass(frozen=True)
+class Resources:
+    """One SLURM job's request. gpu is a GPU type (sinfo %G: h200, b200) the job is pinned to, or None for any."""
+
+    time: str
+    mem: str
+    cpus: int = 8
+    gpu: str | None = None
+
+
+# (stage, part) -> the request of each job of a `residcircuits run` chain. part names what the job computes: the
+# feature set, the selection run, or the encoder input (encode --what). The pins are the GPU type each reference run
+# used, on which new-code features and rankings are bit-identical to it. Encoders reproduce on either type.
+RESOURCES: dict[tuple[str, str], Resources] = {
+    ("features", "moth"): Resources("02:00:00", "120G", gpu="b200"),
+    ("features", "tuckute"): Resources("02:00:00", "120G", gpu="h200"),
+    ("select", "langloc"): Resources("01:00:00", "120G", gpu="h200"),
+    ("select", "attribution-lan"): Resources("04:00:00", "160G", gpu="h200"),
+    ("select", "attribution-sem-tom-phys"): Resources("04:00:00", "160G", gpu="b200"),
+    ("select", "ttest-lan"): Resources("02:00:00", "160G", gpu="b200"),
+    ("encode", "tuckute"): Resources("02:00:00", "120G"),
+    ("encode", "tuckute_persubj"): Resources("04:00:00", "120G"),
+    ("encode", "tuckute_wholebrain"): Resources("02:00:00", "120G"),
+    ("encode", "moth_roi"): Resources("08:00:00", "120G"),
+    ("encode", "moth_voxel"): Resources("12:00:00", "240G"),
+}
