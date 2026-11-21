@@ -9,6 +9,8 @@ Status: in progress. The figure layer (Tier A) reproduces every paper figure fro
 compute stages are being rebuilt. The scope is in [RELEASE_SCOPE.md](RELEASE_SCOPE.md), the build order in
 [PLAN.md](PLAN.md), and the repo rules in [CLAUDE.md](CLAUDE.md).
 
+To regenerate the figures from the results bundle on a CPU, follow [docs/reproduce.md](docs/reproduce.md).
+
 ## Figures
 
 One figure is one config file under `configs/`, committed to git. `paper/figures.yaml` lists the paper's figures in
@@ -18,6 +20,7 @@ order, as figure id to config path. Figures read the cached results at `referenc
     python -m residcircuits.figures render configs/c2_moth_roi.yaml     # one figure
     python -m residcircuits.figures all                                 # every figure in paper/figures.yaml
     python -m residcircuits.figures check                               # orphan and stale figure folders
+    python -m residcircuits.figures bundle <empty dir>                  # copy the results `all` and the goldens read
 
 `render` writes `<results>/figures/<config stem>/`: the PNG, the PDF, a CSV of the drawn cells and stars, and
 `manifest.json`. The manifest records the config and its hash, the description, the git commit, the hash of each
