@@ -6,7 +6,8 @@
     python -m residcircuits.figures check                    orphan and stale figure folders
 
 render writes <results>/figures/<config stem>/ with <stem>.png, .pdf, .csv (drawn cells and stars) and
-manifest.json. A config with all 8 sizes draws the size curve (S5); every other config draws the region grid.
+manifest.json. A config with all 8 sizes draws the size curve (S5); every other encoding config draws the region
+grid. An overlap config (`figure: overlap | chord`) draws unit-set overlap from the rankings (C5).
 """
 
 import argparse
@@ -23,9 +24,10 @@ from pathlib import Path
 import pandas as pd
 import yaml
 
-from residcircuits import manifest, stats
-from residcircuits.config import Aggregation, Config, Dataset, Fdr, Resolution, load_config
+from residcircuits import manifest, overlap, stats
+from residcircuits.config import Aggregation, Config, Dataset, Fdr, Figure, OverlapConfig, Resolution, load_config
 from residcircuits.paths import Paths, load_paths
+from residcircuits.plots import overlap as overlap_plot
 from residcircuits.plots import region_grid, size_curve
 from residcircuits.plots.region_grid import Item
 from residcircuits.plots.style import BLUE, DPI, GREY, ORANGE, task_styles
@@ -117,8 +119,11 @@ def is_size_curve(config: Config) -> bool:
     return config.percents == PERCENTS
 
 
-def describe(config: Config, reference_results: Path, results: stats.Results | None = None) -> Description:
+def describe(config: Config | OverlapConfig, reference_results: Path,
+             results: stats.Results | None = None) -> Description | overlap.Description:
     """The figure the config draws from the results. Pass results to reuse a stats.load of the same config."""
+    if isinstance(config, OverlapConfig):
+        return overlap.describe(config, reference_results)
     results = results or stats.load(config, reference_results)
     cells = results.cells
     layout = LAYOUTS[(config.dataset, config.resolution, config.aggregation)]
@@ -150,9 +155,9 @@ def describe(config: Config, reference_results: Path, results: stats.Results | N
 @dataclass(frozen=True)
 class Drawing:
     figure: object  # matplotlib Figure
-    source: pd.DataFrame  # [model, unit_set, region, pct, r, p, star]: the drawn bars or points
-    stars: pd.DataFrame  # stats.star_table over the whole star family
-    description: Description
+    source: pd.DataFrame  # the drawn values: [model, unit_set, region, pct, r, p, star] for an encoding figure
+    stars: pd.DataFrame  # stats.star_table (or overlap.tests) over the whole star family
+    description: Description | overlap.Description
     inputs: tuple[Path, ...]
 
 
@@ -172,8 +177,26 @@ def _legend_y(layout: Layout, n_items: int) -> tuple[float, float]:
     return layout.legend_y[0], layout.legend_y[1] - 0.12 * max(0, rows - 4)
 
 
-def render(config: Config, reference_results: Path) -> Drawing:
+def _render_overlap(config: OverlapConfig, reference_results: Path) -> Drawing:
+    d = overlap.describe(config, reference_results)
+    rankings = overlap.load(config, reference_results)
+    if d.figure == Figure.chord:
+        shares = overlap.shares(rankings, d.pcts[0], d.sets)
+        fig = overlap_plot.draw_chord(shares, list(d.sets), d.pcts[0], d.k_range[0][1:], d.n_models)
+        return Drawing(fig, shares, pd.DataFrame(columns=overlap.TEST_COLUMNS), d, rankings.files)
+    frac = overlap.fractions(rankings, d.pcts)
+    tests = overlap.tests(frac, d.tasks_drawn, Fdr(d.fdr))
+    fig = overlap_plot.draw_bars(frac, tests, list(d.tasks_drawn), dict(d.per_task_models), d.n_models, d.n_tests,
+                                 d.fdr == Fdr.bh)
+    source = frac.merge(tests, on=["unit_set", "pct"], how="left")
+    source["star"] = source.star.fillna(False).astype(bool)
+    return Drawing(fig, source, tests, d, rankings.files)
+
+
+def render(config: Config | OverlapConfig, reference_results: Path) -> Drawing:
     """Draw the figure describe(config) describes: its regions, tasks, sizes and star family, nothing else."""
+    if isinstance(config, OverlapConfig):
+        return _render_overlap(config, reference_results)
     results = stats.load(config, reference_results)
     d = describe(config, reference_results, results)
     cells = results.cells
@@ -222,9 +245,24 @@ def figure_dir(paths: Paths, stem: str, draft: bool = False) -> Path:
     return paths.results / "figures" / (DRAFT if draft else "") / stem
 
 
+def _overlap_golden(doc: dict | None, drawing: Drawing) -> dict:
+    """Bars: every fraction, and the star counts when the 4 golden sizes are drawn. Chord: the unique shares."""
+    d, source = drawing.description, drawing.source
+    if d.figure == Figure.chord:
+        unique = source[source.measure == "unique"][["pct", "unit_set", "percent"]]
+        return manifest.compare_golden(doc, manifest.OVERLAP_SOURCE, unique, None, d.fdr, table="unique")
+    stars = None
+    if d.pcts == manifest.OVERLAP_STAR_PCTS:
+        stars = drawing.stars.groupby("unit_set").star.sum().astype(int).to_dict()
+    return manifest.compare_golden(doc, manifest.OVERLAP_SOURCE, source[["model", "unit_set", "pct", "fraction"]],
+                                   stars, d.fdr)
+
+
 def _golden(stem: str, drawing: Drawing) -> dict:
     d = drawing.description
     row = manifest.golden_row(stem)
+    if isinstance(d, overlap.Description):
+        return {"row": row} | _overlap_golden(manifest.load_golden(row), drawing)
     cells = drawing.source[drawing.source.unit_set != TASK_MEAN][stats.CELL_COLUMNS]
     stars = None
     if d.layout == GRID and d.pcts == manifest.GOLDEN_STAR_PCTS:
