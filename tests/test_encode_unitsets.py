@@ -15,6 +15,7 @@ from residcircuits.config import TaskSelection, TaskSet
 from residcircuits.encode import Inputs, load_orders, voxel_unit_sets
 from residcircuits.paths import load_paths
 from residcircuits.unitsets import N_SEEDS, build_unit_sets
+from residcircuits.registry import TASKS
 
 REPO = Path(__file__).resolve().parents[1]
 PATHS_FILE = Path(os.environ.get("RC_PATHS") or REPO / "paths.yaml")
@@ -116,7 +117,9 @@ class EqualsReference(unittest.TestCase):
         import moth_voxel_encode
 
         pcts = [0.0625, 0.125]
-        with mock.patch.object(moth_voxel_encode, "PCTS", pcts):
+        # Every Lan task, as in the reference run that wrote moth_voxel_encode_lan8 (its --tasks flag sets TASKS).
+        with mock.patch.object(moth_voxel_encode, "PCTS", pcts), \
+                mock.patch.object(moth_voxel_encode, "TASKS", list(TASKS["lan"])):
             ref = moth_voxel_encode.unit_sets(MODEL, "resid", self.nL * self.D)
         ours = voxel_unit_sets(self.inputs, MODEL, TaskSet.lan, self.nL, self.D, pcts)
         self.assertEqual([(u.pct, u.selection, u.seed) for u in ours], [(p, n, s) for p, n, s, _ in ref])

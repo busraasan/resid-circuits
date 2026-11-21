@@ -27,7 +27,7 @@ from residcircuits.data.moth import EDGE_TRS, STORIES, SUBJECTS, load_moth_roi_t
     story_lengths
 from residcircuits.data.tuckute import load_tuckute_targets
 from residcircuits.paths import Paths, load_paths
-from residcircuits.registry import MODELS, PERCENTS
+from residcircuits.registry import MODELS, PERCENTS, TASKS
 from residcircuits.ridge import cv_r, kfold, loso_cv_r, loso_folds
 from residcircuits.unitsets import UnitSet, build_unit_sets
 
@@ -49,7 +49,7 @@ OUT_DIRS = {
     ("moth_roi", TaskSet.tom, _A): "encoding_moth_sem",
     ("moth_roi", TaskSet.phys, _A): "encoding_moth_phys",
     ("moth_roi", TaskSet.lan, _T): "encoding_moth_ttest",
-    ("moth_voxel", TaskSet.lan, _A): "moth_voxel_encode",
+    ("moth_voxel", TaskSet.lan, _A): "moth_voxel_encode_lan8",
     ("moth_voxel", TaskSet.sem, _A): "moth_voxel_encode_sem",
 }
 
@@ -60,11 +60,10 @@ TASK_PATTERNS = {
     TaskSet.tom: ("Sem__*", "ToM__*"),
     TaskSet.phys: ("phys__*",),
 }
-# voxel encoders score the tasks their figure draws
+# voxel encoders score every task of the set (DECISIONS.md: every figure shows all 8 Lan tasks)
 VOXEL_TASKS = {
-    TaskSet.lan: ("Lan__det_noun_agreement_irregular", "Lan__det_noun_agreement_regular", "Lan__hypernymy",
-                  "Lan__npi", "Lan__subject_verb_agreement"),
-    TaskSet.sem: ("Sem__animacy", "Sem__quantifiers", "Sem__binding"),
+    TaskSet.lan: tuple(f"Lan__{t}" for t in TASKS["lan"]),
+    TaskSet.sem: tuple(f"Sem__{t}" for t in TASKS["sem"]),
 }
 VOXEL_PCTS = PERCENTS[:3]
 
