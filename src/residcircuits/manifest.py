@@ -11,6 +11,8 @@ import pandas as pd
 
 REPO = Path(__file__).resolve().parents[2]
 GOLDEN_STAR_PCTS = (0.03125, 0.0625, 0.125)  # the sizes golden star counts cover
+OVERLAP_SOURCE = "overlap_lan"  # the C5 golden source of the overlap and chord figures
+OVERLAP_STAR_PCTS = (0.03125, 0.0625, 1, 5)  # the sizes, and so the 32-test family, of its star counts
 
 # results directory (the first a config reads) -> golden source name, as golden/README.md lists them
 GOLDEN_SOURCE = {
@@ -64,32 +66,37 @@ def golden_row(stem: str) -> str | None:
     return "C2" if row == "S5" else row
 
 
-def compare_golden(doc: dict | None, source: str | None, cells: pd.DataFrame, stars: dict[str, int] | None,
-                   fdr: str) -> dict:
-    """{"status": PASS | FAIL | NO_GOLDEN, "detail"} for a figure's drawn cells and star counts.
+def _key(values) -> tuple:
+    return tuple(float(v) if isinstance(v, (int, float, np.number)) else str(v) for v in values)
 
-    doc is a golden/<row>.json; cells is DataFrame[model, unit_set, region, pct, r]. PASS: every cell is in the
-    golden source within its tolerance_r, and, when stars is given, the star counts per unit set equal the
-    golden's for fdr. stars=None skips the star comparison.
+
+def compare_golden(doc: dict | None, source: str | None, cells: pd.DataFrame, stars: dict[str, int] | None,
+                   fdr: str, table: str = "cells") -> dict:
+    """{"status": PASS | FAIL | NO_GOLDEN, "detail"} for a figure's drawn values and star counts.
+
+    doc is a golden/<row>.json. cells holds one drawn value per row: the last column is the value, the others are
+    the key, in the column order of the golden source's `table` (for an encoding source, [model, unit_set, region,
+    pct, r]). PASS: every value is in the golden table within its tolerance_r, and, when stars is given, the star
+    counts per unit set equal the golden's for fdr. stars=None skips the star comparison.
     """
     src = (doc or {}).get("sources", {}).get(source)
     if src is None or src.get("status") != "frozen":
         return {"status": "NO_GOLDEN", "detail": f"no frozen golden source {source!r}"}
     tol = doc["tolerance_r"]
-    golden = {(m, u, g, float(p)): r for m, u, g, p, r in src["cells"]}
+    golden = {_key(row[:-1]): row[-1] for row in src[table]}
     absent, worst = 0, 0.0
-    for m, u, g, p, r in cells.itertuples(index=False):
-        want = golden.get((m, u, g, float(p)))
-        if want is None or np.isnan(r):  # goldens hold no NaN
+    for *key, value in cells.itertuples(index=False):
+        want = golden.get(_key(key))
+        if want is None or np.isnan(value):  # goldens hold no NaN
             absent += 1
         else:
-            worst = max(worst, abs(r - want))
+            worst = max(worst, abs(value - want))
     problems = []
     if absent:
-        problems.append(f"{absent} drawn cells not in golden or NaN")
+        problems.append(f"{absent} drawn {table} not in golden or NaN")
     if worst > tol:
-        problems.append(f"max |dr| {worst:.2g} > {tol:g}")
-    detail = f"{doc['row']}/{source}: {len(cells)} cells, max |dr| {worst:.2g}"
+        problems.append(f"max |diff| {worst:.2g} > {tol:g}")
+    detail = f"{doc['row']}/{source}: {len(cells)} {table}, max |diff| {worst:.2g}"
     if stars is None:
         detail += ", stars not compared"
     elif stars != src["stars"][fdr]:
@@ -100,7 +107,7 @@ def compare_golden(doc: dict | None, source: str | None, cells: pd.DataFrame, st
     if problems:
         return {"status": "FAIL", "detail": f"{doc['row']}/{source}: " + "; ".join(problems)}
     if not len(cells):
-        return {"status": "FAIL", "detail": f"{doc['row']}/{source}: no cells drawn"}
+        return {"status": "FAIL", "detail": f"{doc['row']}/{source}: no {table} drawn"}
     return {"status": "PASS", "detail": detail}
 
 
