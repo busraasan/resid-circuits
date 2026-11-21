@@ -9,6 +9,7 @@ writes, under paths.results, the reference layout:
 
 import argparse
 import csv
+import os
 import re
 import time
 from pathlib import Path
@@ -185,7 +186,9 @@ def write_tuckute(alias: str, paths: Paths, model, tok) -> None:
     item_ids, sentences = tuckute_sentences(paths)
     feats = last_token_features(model, tok, sentences)
     np.save(out / f"{alias}.npy", _fp16(feats))
-    np.save(out / "item_ids.npy", item_ids)
+    tmp = out / f"item_ids.{os.getpid()}.npy"  # every model's chain writes this file: replace it atomically
+    np.save(tmp, item_ids)
+    os.replace(tmp, out / "item_ids.npy")
     print(f"tuckute_feats {feats.shape}; values beyond fp16 range: {int((np.abs(feats) > FP16_MAX).sum())}", flush=True)
 
 

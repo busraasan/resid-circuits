@@ -6,6 +6,7 @@ src/metrics.py) on raw text: every task in the release runs with force_base_eval
 """
 
 import json
+import os
 import random
 import subprocess
 from dataclasses import dataclass
@@ -161,6 +162,13 @@ def split_pair(good: str, bad: str) -> tuple[str, str, str] | None:
     return " ".join(g[: len(g) - s]), " ".join(b[: len(b) - s]), " " + " ".join(g[len(g) - s :])
 
 
+def _replace(path: Path, text: str) -> None:
+    """Write text to path atomically: every model's chain rebuilds the same files while others read them."""
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    tmp.write_text(text)
+    os.replace(tmp, path)
+
+
 def build_sem_tasks(out: Path) -> None:
     """Write out/data/Sem/<task>.json and out/config/Sem/config.json: up to SEM_PER_TASK BLiMP pairs per task,
     shuffled per paradigm by one random.Random(0) in SEM_PARADIGMS order."""
@@ -180,10 +188,10 @@ def build_sem_tasks(out: Path) -> None:
                                    sentence_good=r["sentence_good"], sentence_bad=r["sentence_bad"]))
             rng.shuffle(ok)
             items += ok[: SEM_PER_TASK // len(paradigms)]
-        (out / "data" / "Sem" / f"{task}.json").write_text(json.dumps(items, indent=1))
+        _replace(out / "data" / "Sem" / f"{task}.json", json.dumps(items, indent=1))
         cfg[task] = {"path": f"{task}.json", "merging_sign": "", "force_base_evaluation": True, "single_answer": True}
         print(f"Sem/{task}: {len(items)} items", flush=True)
-    (out / "config" / "Sem" / "config.json").write_text(json.dumps(cfg, indent=4))
+    _replace(out / "config" / "Sem" / "config.json", json.dumps(cfg, indent=4))
 
 
 if __name__ == "__main__":
