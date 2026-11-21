@@ -1,9 +1,12 @@
-"""What a rendered figure records about itself: input hashes, git state, and its check against the goldens."""
+"""What a rendered figure records about itself (input hashes, git state, its golden check), and the Tier A bundle."""
 
 import hashlib
 import json
 import re
+import shutil
 import subprocess
+from collections.abc import Iterable
+from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
@@ -29,6 +32,12 @@ GOLDEN_SOURCE = {
     "encoding_phys": "tuckute_roi_phys",
     "encoding_moth_phys": "moth_roi_phys",
 }
+
+
+# Files tools/check_goldens.py reads that no figure reads: task accuracies and t-test selection stats.
+GOLDEN_ONLY = ("attribution/*/*/baselines.json", "tasksel_ttest/*/*/meta.json")
+BUNDLE_MANIFEST = "bundle.json"
+BUNDLE_SUMS = "SHA256SUMS"
 
 
 def sha256(path: Path) -> str:
@@ -114,3 +123,39 @@ def compare_golden(doc: dict | None, source: str | None, cells: pd.DataFrame, st
 def load_golden(row: str | None, golden_dir: Path = REPO / "golden") -> dict | None:
     path = golden_dir / f"{row}.json"
     return json.loads(path.read_text()) if row and path.exists() else None
+
+
+def golden_only_files(root: Path) -> list[Path]:
+    """The GOLDEN_ONLY files under root, without the scratch dirs of a verification screen (`*_verify_*`)."""
+    return sorted(f for g in GOLDEN_ONLY for f in Path(root).glob(g) if "_verify_" not in f.parent.name)
+
+
+def write_bundle(files: Iterable[Path], root: Path, dest: Path) -> dict:
+    """Copy files (each under root) to the same relative paths under dest; -> the bundle.json record written there.
+
+    dest is then a results root that the figures and tools/check_goldens.py read in place of root. Refuses a dest
+    that is not empty or lies inside root. Hashes are of the copies, so `sha256sum -c SHA256SUMS` checks a download.
+    """
+    root, dest = Path(root).resolve(), Path(dest).resolve()
+    if dest == root or root in dest.parents:
+        raise ValueError(f"bundle dir {dest} is inside the results it copies ({root})")
+    if dest.exists() and any(dest.iterdir()):
+        raise ValueError(f"bundle dir {dest} is not empty")
+    entries = []
+    for src in sorted(set(map(Path, files))):
+        rel = src.resolve().relative_to(root)
+        out = dest / rel
+        out.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, out)
+        entries.append({"path": str(rel), "bytes": out.stat().st_size, "sha256": sha256(out), "source": str(src)})
+    record = {
+        "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "source_root": str(root),
+        "code": code_state(),
+        "n_files": len(entries),
+        "total_bytes": sum(e["bytes"] for e in entries),
+        "files": entries,
+    }
+    (dest / BUNDLE_MANIFEST).write_text(json.dumps(record, indent=1) + "\n")
+    (dest / BUNDLE_SUMS).write_text("".join(f"{e['sha256']}  {e['path']}\n" for e in entries))
+    return record

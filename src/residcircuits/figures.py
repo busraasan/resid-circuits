@@ -4,6 +4,7 @@
     python -m residcircuits.figures render <config.yaml>     [--draft for a config not yet committed]
     python -m residcircuits.figures all                      every figure in paper/figures.yaml
     python -m residcircuits.figures check                    orphan and stale figure folders
+    python -m residcircuits.figures bundle <dir>             copy the results `all` and the golden check read
 
 render writes <results>/figures/<config stem>/ with <stem>.png, .pdf, .csv (drawn cells and stars) and
 manifest.json. A config with all 8 sizes draws the size curve (S5); every other encoding config draws the region
@@ -346,6 +347,24 @@ def check(paths: Paths, repo: Path = manifest.REPO) -> list[tuple[str, str, str]
     return problems
 
 
+def figure_inputs(reference_results: Path, repo: Path = manifest.REPO) -> list[Path]:
+    """Every results file the figures in paper/figures.yaml read, the same files their manifests hash."""
+    files = set()
+    for config_path in load_registry(repo).values():
+        config = load_config(config_path)
+        load = overlap.load if isinstance(config, OverlapConfig) else stats.load
+        files.update(load(config, reference_results).files)
+    return sorted(files)
+
+
+def _bundle_cmd(args, paths) -> int:
+    root = paths.reference_results
+    record = manifest.write_bundle(figure_inputs(root) + manifest.golden_only_files(root), root, args.dir)
+    print(f"{record['n_files']} files, {record['total_bytes'] / 1e6:.1f} MB -> {Path(args.dir).resolve()}")
+    print(f"use it as the results: set reference_results: {Path(args.dir).resolve()} in paths.yaml")
+    return 0
+
+
 def _render_cmd(args, paths) -> int:
     record, description = write(args.config, paths, draft=args.draft)
     print(description)
@@ -400,6 +419,9 @@ def main(argv: list[str]) -> int:
     p.set_defaults(run=_describe_cmd)
     sub.add_parser("all", help="render every figure in paper/figures.yaml").set_defaults(run=_all_cmd)
     sub.add_parser("check", help="list orphan and stale figure folders").set_defaults(run=_check_cmd)
+    p = sub.add_parser("bundle", help="copy every results file `all` and the golden check read into an empty dir")
+    p.add_argument("dir", type=Path)
+    p.set_defaults(run=_bundle_cmd)
     args = ap.parse_args(argv)
     try:
         return args.run(args, load_paths())
