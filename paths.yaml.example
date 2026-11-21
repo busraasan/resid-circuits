@@ -5,5 +5,5 @@ results: /path/to/resid-circuits-results                             # this pipe
 moth_data: /path/to/MOTH_DATA
 tuckute_allroi_csv: /path/to/TUCKUTE_DATA/data_SI/brain-allroi-data_participant_20231001.csv
 langloc_stimuli: /path/to/langloc_stimuli/extracted
-llm_modularity: /path/to/LLM_Modularity
+llm_modularity: /path/to/resid-circuits/third_party/LLM_Modularity  # git submodule update --init
 hf_cache: ~/.cache/huggingface

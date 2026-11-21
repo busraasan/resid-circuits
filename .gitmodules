@@ -1,0 +1,3 @@
+[submodule "third_party/LLM_Modularity"]
+	path = third_party/LLM_Modularity
+	url = https://github.com/Pengrui-Han/LLM_Modularity.git

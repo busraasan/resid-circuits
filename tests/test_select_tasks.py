@@ -62,12 +62,12 @@ class Tasks(unittest.TestCase):
                     self.assertEqual(len(aligned(tok, task)), gold[(alias, task.dirname, "n_after_alignment_filter")])
 
     def test_prompts_and_sequences_equal_llm_modularity(self):
-        """Raw-text prompts as format_prompts with force_base_evaluation; sequences as prepare_sequence_inputs, whose
-        local copy prepends one BOS for gemma tokenizers."""
+        """Raw-text prompts as format_prompts with force_base_evaluation; sequences as the pinned
+        prepare_sequence_inputs, which adds no BOS (the BOS counts are BosRule's)."""
         sys.path.insert(0, str(PATHS.llm_modularity))
         from src.data_utils import format_prompts, load_task_config, load_task_data, prepare_sequence_inputs
 
-        for alias, bos in (("gpt2-large", 0), ("gemma-2b", 1)):
+        for alias in ALIASES:
             tok = tokenizer(alias)
             for domain, name in all_tasks():
                 root = task_root(PATHS, domain)
@@ -80,7 +80,7 @@ class Tasks(unittest.TestCase):
                     answers = ref["answers"] if ref["single_answer"] else ref["clean_correct"]
                     self.assertEqual(task.correct, answers)
                     self.assertEqual(task.incorrect, None if ref["single_answer"] else ref["clean_incorrect"])
-                    ids, plens = sequences(tok, task.corrupted_prompts[:50], task.correct[:50], bos)
+                    ids, plens = sequences(tok, task.corrupted_prompts[:50], task.correct[:50], 0)
                     ref_ids, ref_plens = prepare_sequence_inputs(ref["corrupted_prompts"][:50], answers[:50], tok)
                     self.assertEqual([x.tolist() for x in ids], [x.tolist() for x in ref_ids])
                     self.assertEqual(plens, ref_plens)
