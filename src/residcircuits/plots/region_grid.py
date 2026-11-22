@@ -1,7 +1,8 @@
 """Region grid: one panel per region in a 3x3 grid, unit sets left to right, sizes as light-to-dark shades.
 
 Bars are the mean r over models, error bars the 95% CI, and a star marks a set that beats random units.
-The last grid slot holds the legends.
+The last grid slot holds the legends. A y axis that extends below zero (a difference of r) draws a zero line and
+puts the star of a negative bar below it.
 """
 
 from dataclasses import dataclass
@@ -21,34 +22,45 @@ class Item:
     hatch: str | None = None
 
 
-def fixed_04(ymax):
-    return 0.4, np.arange(0, 0.41, 0.1), 0.003
+# y axes: (lowest bar end, highest bar end) -> (bottom, top, ticks or None, star pad)
+def fixed_04(ymin, ymax):
+    return 0, 0.4, np.arange(0, 0.41, 0.1), 0.003
 
 
-def step_05(ymax):
+def step_05(ymin, ymax):
     top = np.ceil(ymax / 0.05) * 0.05
-    return top, np.arange(0, top + 1e-9, 0.05 if top <= 0.2 else 0.1), 0.003
+    return 0, top, np.arange(0, top + 1e-9, 0.05 if top <= 0.2 else 0.1), 0.003
 
 
-def step_02(ymax):
+def step_02(ymin, ymax):
     top = np.ceil(ymax / 0.02) * 0.02 + 0.01
-    return top, None, top * 0.01
+    return 0, top, None, top * 0.01
+
+
+def signed(ymin, ymax):
+    """Both signs, zero included, with room for a star beyond each bar end."""
+    lo, hi = min(ymin, 0), max(ymax, 0)
+    room = (hi - lo) * 0.08
+    return lo - room, hi + room, None, (hi - lo) * 0.01
 
 
 GAP = 0.3  # between unit sets, in bar widths
 
 
 def draw(cells: pd.DataFrame, stars: pd.DataFrame, items: list[Item], regions: list[tuple[str, str]],
-         pcts: tuple[float, ...], y_axis, ylabel: str, figsize: tuple[float, float], legend_y: tuple[float, float]):
-    """-> matplotlib Figure. cells: DataFrame[model, unit_set, region, pct, r]; stars: stats.star_table output."""
+         pcts: tuple[float, ...], y_axis, ylabel: str, figsize: tuple[float, float], legend_y: tuple[float, float],
+         note: str | None = None):
+    """-> matplotlib Figure. cells: DataFrame[model, unit_set, region, pct, r]; stars: [region, pct, unit_set, star]
+    (stats.star_table output). note: a footnote under the grid."""
     import matplotlib.pyplot as plt  # here, not at import: pyplot writes a font cache
     from matplotlib.patches import Patch
 
     values = {k: g.r.dropna().to_numpy() for k, g in cells.groupby(["region", "pct", "unit_set"])}
     starred = {k for k, s in stars.set_index(["region", "pct", "unit_set"]).star.items() if s}
-    ymax = np.nanmax([v.mean() + ci95(v) for (g, p, s), v in values.items()
-               if g in dict(regions) and p in pcts and s in {i.unit_set for i in items}])
-    top, ticks, pad = y_axis(ymax)
+    shown = [v for (g, p, s), v in values.items()
+             if g in dict(regions) and p in pcts and s in {i.unit_set for i in items}]
+    ends = [(v.mean() - ci95(v), v.mean() + ci95(v)) for v in shown]
+    bottom, top, ticks, pad = y_axis(np.nanmin([lo for lo, _ in ends]), np.nanmax([hi for _, hi in ends]))
     n_s, n_i = len(pcts), len(items)
     with plt.rc_context(RC | {"savefig.dpi": DPI}):
         fig, axes = plt.subplots(3, 3, figsize=figsize, sharey=True)
@@ -63,13 +75,17 @@ def draw(cells: pd.DataFrame, stars: pd.DataFrame, items: list[Item], regions: l
                            lw=.4, zorder=3)
                     ax.errorbar(pos, m, yerr=ci, color=INK2, elinewidth=.5, capsize=0, zorder=5)
                     if (region, pct, it.unit_set) in starred:
-                        ax.text(pos, m + ci + pad, "*", ha="center", va="bottom", fontsize=8, fontweight="bold",
-                                color=it.colour, zorder=6)
+                        down = bottom < 0 and m < 0
+                        ax.text(pos, m - ci - pad if down else m + ci + pad, "*", ha="center",
+                                va="top" if down else "bottom", fontsize=8, fontweight="bold", color=it.colour,
+                                zorder=6)
             ax.set_xticks([bi * (n_s + GAP) + (n_s - 1) / 2 for bi in range(n_i)])
             ax.set_xticklabels([])
             ax.tick_params(axis="x", length=0)
             ax.set_xlim(-.8, n_i * (n_s + GAP) - GAP - .2)
-            ax.set_ylim(0, top)
+            ax.set_ylim(bottom, top)
+            if bottom < 0:
+                ax.axhline(0, color=INK2, lw=.6, zorder=4)
             if ticks is not None:
                 ax.set_yticks(ticks)
             ax.set_title(title, fontsize=7.5, fontweight="bold", pad=3)
@@ -90,4 +106,6 @@ def draw(cells: pd.DataFrame, stars: pd.DataFrame, items: list[Item], regions: l
         fig.legend(handles=h2, bbox_to_anchor=(-.02, legend_y[1]), title="Size (light → dark)", ncol=3, **common)
         fig.tight_layout(h_pad=.5, w_pad=.4)
         freeze_yticks(axes[0])
+        if note:
+            fig.text(.01, -.01, note, ha="left", va="top", fontsize=6, color=INK2, wrap=True)
     return fig
