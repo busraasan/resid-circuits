@@ -68,13 +68,13 @@ class CheckGoldens(unittest.TestCase):
         self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
         self.assertIn(f"mismatch {cell!r}", res.stdout)
 
-    def edited_golden(self, edit, *args):
-        """Run the checker on the reference results against a copy of C3.json changed by edit(doc)."""
+    def edited_golden(self, edit, *args, row="C3", source="moth_roi_sem"):
+        """Run the checker on the reference results against a copy of golden/<row>.json changed by edit(source)."""
         with tempfile.TemporaryDirectory() as tmp:
-            doc = json.loads((GOLDEN / "C3.json").read_text())
-            edit(doc["sources"]["moth_roi_sem"])
-            (Path(tmp) / "C3.json").write_text(json.dumps(doc))
-            return check("--results", REFERENCE, "--golden", tmp, "--rows", "C3", *args)
+            doc = json.loads((GOLDEN / f"{row}.json").read_text())
+            edit(doc["sources"][source])
+            (Path(tmp) / f"{row}.json").write_text(json.dumps(doc))
+            return check("--results", REFERENCE, "--golden", tmp, "--rows", row, *args)
 
     def test_changed_star_count_fails(self):
         def bump(src):
@@ -89,6 +89,20 @@ class CheckGoldens(unittest.TestCase):
         res = self.edited_golden(bump, "--profile", "cross-hardware")
         self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
         self.assertIn("mismatch ('moth_roi_sem', 'stars', 'none', 'langloc_last')", res.stdout)
+
+    def test_cross_hardware_accepts_overlap_drift_below_0_05_but_not_a_star(self):
+        def shift(src):
+            src["cells"][0][-1] += 0.03
+            src["unique"][0][-1] += 0.03
+        res = self.edited_golden(shift, "--profile", "cross-hardware", row="C5", source="overlap_lan")
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn("strict: 2 of", res.stdout)
+
+        def bump(src):
+            src["stars"]["bh"]["npi"] += 1
+        res = self.edited_golden(bump, "--profile", "cross-hardware", row="C5", source="overlap_lan")
+        self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+        self.assertIn("mismatch ('overlap_lan', 'stars', 'bh', 'npi')", res.stdout)
 
     def test_extra_cell_fails(self):
         dropped = []

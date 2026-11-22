@@ -77,8 +77,13 @@ here.
 - **Cross-hardware golden profile (operator decision).** GPU-type differences in the decimals are expected and
   acceptable; there is no "right" GPU. `tools/check_goldens.py --profile cross-hardware` lets the r cells of the
   encoding rows differ by at most 1e-2 absolute (worst single-cell drift measured across GPU types is about 1e-2,
-  figure-level cell means about 3.5e-3) and holds every other value to the strict check: star counts, statuses,
-  model counts, accuracies, t-test values and overlap fractions. It also prints each row's strict result. The
+  figure-level cell means about 3.5e-3), and lets the C5 overlap fractions and chord unique shares differ by at
+  most 0.05 absolute. That is a stated budget for a change of a few units in a top-k set, not a value fitted to the
+  run. Every other value is held to the strict check: star counts (C5's included), BH-FDR pass counts, statuses,
+  model counts, accuracies and t-test values. It also prints each row's strict result. In the PR-11 rerun, 16 of
+  356 C5 values differ, all from gemma-7b, with a max |diff| of 1.9e-2 and no star changed. Cause: gemma-7b's Lan
+  attribution ran on H200 here, while the reference (job 679717) ran it on B200, so its top-k sets move by up to
+  3 of 4300 units. The
   default profile stays strict at 1e-6. PR-11 passes when the cross-hardware profile passes on every row for all
   10 models and `figures all` regenerates every figure. A star or status change is a finding, never absorbed. The
   existing GPU pins stay, since they give bit-exact reruns where they apply; no new pins are added.

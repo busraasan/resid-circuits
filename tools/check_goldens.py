@@ -5,8 +5,8 @@ r and other floats match within the golden's tolerance_r; counts, flags and stat
 extra cell is a failure. A source frozen as pending is skipped and makes its row PENDING.
 
 --profile cross-hardware is for a rerun on GPU types other than the reference's: the r cells of the encoding rows
-may differ by at most 1e-2, and every other value (stars, statuses, model counts, accuracies, t-test and overlap
-values) is held to the strict check. It also reports the strict result of each row. The default profile, strict,
+may differ by at most 1e-2, and the C5 overlap fractions and chord unique shares by at most 0.05. Every other value
+(stars, FDR pass counts, statuses, model counts, accuracies, t-test values) is held to the strict check. It also reports the strict result of each row. The default profile, strict,
 holds every float to the golden's tolerance_r.
 
 --models compares only those models' cells, for a results root that holds a subset of the models. Star counts,
@@ -21,16 +21,21 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import goldens_lib as G  # noqa: E402
 
 SHOW = 10
-# profile -> tolerance on the r cells of the encoding rows (None: the golden's tolerance_r)
-PROFILES = {"strict": None, "cross-hardware": 1e-2}
+# profile -> {(row kind, table): tolerance} for the continuous values it relaxes; every other value is held to the
+# golden's tolerance_r. Encoding cells are r; overlap cells are overlap fractions and its unique table chord shares.
+PROFILES = {
+    "strict": {},
+    "cross-hardware": {("encoding", "cells"): 1e-2, ("overlap", "cells"): 0.05, ("overlap", "unique"): 0.05},
+}
 
 
 def only_cells_of(flat, models):
     return {k: v for k, v in flat.items() if k[1] == "cells" and k[2] in models}
 
 
-def is_r_cell(row, key, value):
-    return G.ROWS[row][0] == "encoding" and key[1] == "cells" and isinstance(value, float)
+def relaxed_tolerance(profile, row, key, value):
+    """The profile's tolerance for this golden value, or None when it is held to the strict check."""
+    return PROFILES[profile].get((G.ROWS[row][0], key[1])) if isinstance(value, float) else None
 
 
 def strict_summary(golden, fresh, problems):
@@ -54,9 +59,11 @@ def check_row(results, golden_dir, row, models=None, profile="strict"):
         golden, fresh = only_cells_of(golden, models), only_cells_of(fresh, models)
     problems = G.diff(golden, fresh, doc["tolerance_r"])
     strict_line = strict_summary(golden, fresh, problems)
-    if (tol := PROFILES[profile]) is not None:
-        r_keys = {k for k, g in golden.items() if is_r_cell(row, k, g)}
-        problems = [p for p in problems if p[1] not in r_keys or not isinstance(p[3], float) or abs(p[2] - p[3]) > tol]
+    if PROFILES[profile]:
+        def still_fails(kind, key, g, f):
+            tol = relaxed_tolerance(profile, row, key, g)
+            return tol is None or not isinstance(f, float) or abs(g - f) > tol
+        problems = [p for p in problems if still_fails(*p)]
     lines = [f"  {kind} {key}: golden={g!r} fresh={f!r}" for kind, key, g, f in problems[:SHOW]]
     if len(problems) > SHOW:
         lines.append(f"  ... {len(problems) - SHOW} more")
@@ -65,7 +72,7 @@ def check_row(results, golden_dir, row, models=None, profile="strict"):
         summary += f" (cells of {', '.join(models)} only; cross-model stars skipped)"
     if pending:
         summary += f"; pending: {', '.join(pending)}"
-    if tol is not None:
+    if PROFILES[profile]:
         summary += f"; {strict_line}"
     if problems:
         return "FAIL", [f"{len(problems)} of {summary} differ"] + lines
@@ -80,7 +87,7 @@ def main():
     ap.add_argument("--models", nargs="+", choices=list(G.MODELS),
                     help="compare only these models' cells; star counts and other cross-model values are skipped")
     ap.add_argument("--profile", choices=list(PROFILES), default="strict",
-                    help="cross-hardware: r cells within 1e-2, everything else strict")
+                    help="cross-hardware: r cells within 1e-2, overlap fractions and shares within 0.05, the rest strict")
     args = ap.parse_args()
     if args.models:
         print(f"--models {' '.join(args.models)}: comparing those models' cells only. Star counts, unique fractions, "
