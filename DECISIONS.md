@@ -54,5 +54,19 @@ here.
 
 - **New encoders reproduce the goldens, and GPU type does not matter at the golden level.** PR-6 encoders fed the
   reference features and rankings pass every gpt2-large cell. Reference runs on H200 (Hopper) and reruns on B200
-  (Blackwell) differ by at most 1.1e-9 in r for ROI encodings and 3e-8 per voxel, all inside the 1e-6 tolerance. A
-  reader may use either GPU type.
+  (Blackwell) differ by at most 1.1e-9 in r for ROI encodings and 3e-8 per voxel, all inside the 1e-6 tolerance. This holds
+  for the encoder stage only; see the next entry for features and selection.
+
+## 2026-11-22
+
+- **Feature extraction and unit selection are pinned to the GPU type of the reference run.** On that type the new
+  code reproduces the reference bit for bit; on the other type features differ by one fp16 step in 0.45-0.6% of
+  values. Fed to the encoders, those features move r by a median of about 4e-7 but by up to 1e-2 in single
+  small-k fits (0.03-0.25% of units), and by up to 3.5e-3 in figure-level cell means. For gpt2-large this fails the
+  1e-6 golden check in C2 (453 of 1760 values), S3 (54 of 880) and S4 (134 of 640). The pins live in
+  `registry.RESOURCES`: Moth features, Sem/ToM/phys attribution and t-test on B200; Tuckute features, langloc and
+  Lan attribution on H200. Encoders are not pinned. A reader on other hardware will not match the goldens at 1e-6 in
+  these cells. Evidence: `e2e_gpt2l/` (matching types, all rows PASS) vs `drift_gpt2l/` (other type) under the
+  results root, jobs 940940-940946.
+- **`residcircuits run` reproduces gpt2-large from weights.** The PR-9 chain (18 jobs, 941037-941054) passes every
+  golden row for gpt2-large on its own outputs.
