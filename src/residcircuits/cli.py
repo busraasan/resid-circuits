@@ -25,7 +25,8 @@ from pathlib import Path
 
 import yaml
 
-from residcircuits.config import Aggregation, Config, Dataset, Resolution, TaskSelection, TaskSet, load_config
+from residcircuits.config import (Aggregation, Config, Dataset, Resolution, SelectionCompareConfig, TaskSelection,
+                                  TaskSet, load_config)
 from residcircuits.encode import out_dir
 from residcircuits.manifest import REPO, code_state, sha256
 from residcircuits.paths import Paths, load_paths
@@ -110,9 +111,10 @@ def chain(model: str, configs: list[Path]) -> list[Job]:
         cfg = load_config(path)
         if model not in cfg.models:
             continue
-        if isinstance(cfg, Config):
-            job = _encode(model, cfg)
-            encoders.setdefault(job.outputs, job)
+        if isinstance(cfg, (Config, SelectionCompareConfig)):
+            for side in cfg.sides if isinstance(cfg, SelectionCompareConfig) else (cfg,):
+                job = _encode(model, side)
+                encoders.setdefault(job.outputs, job)
         else:  # an overlap figure reads the langloc and Lan attribution rankings alone
             wanted |= {"langloc", "attribution-lan"}
     jobs = list(encoders.values())

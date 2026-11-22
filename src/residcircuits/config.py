@@ -2,7 +2,8 @@
 
 A config without a `figure` key is an encoding Config (region grid or size curve). `figure: overlap` or
 `figure: chord` is an OverlapConfig: unit-set overlap among langloc and the Lan task circuits, read from the
-rankings alone.
+rankings alone. `figure: selection_compare` is a SelectionCompareConfig: the task units' encoding r under one task
+selection minus another, paired per model.
 
     python -m residcircuits.config show <config.yaml>
 """
@@ -56,6 +57,7 @@ class Fdr(StrEnum):
 class Figure(StrEnum):
     overlap = "overlap"  # langloc vs each task: overlap bars per size, tested against random sets
     chord = "chord"  # every pair of langloc and the tasks at one size, with each set's unique share
+    selection_compare = "selection_compare"  # task units' r under one selection minus another, per region and size
 
 
 # The (dataset, resolution, aggregation) combinations that have data.
@@ -110,10 +112,48 @@ class OverlapConfig:
     models: tuple[str, ...]
 
     def __post_init__(self):
+        if self.figure not in (Figure.overlap, Figure.chord):
+            raise ValueError(f"overlap-figure: {self.figure} is not an overlap figure")
         _check_models_and_percents(self.models, self.percents)
         if self.figure == Figure.chord and (len(self.percents) != 1 or self.fdr != Fdr.none):
             raise ValueError(f"chord-one-size: a chord draws one size and no test; got percents={self.percents}, "
                              f"fdr={self.fdr}")
+
+
+@dataclass(frozen=True)
+class SelectionCompareConfig:
+    """Task units' encoding r under selections[0] minus selections[1], per model, region and size.
+
+    Each side is the group-level encoding Config of one selection. Langloc and random units are the same under both
+    selections and are not drawn.
+    """
+
+    figure: Figure
+    dataset: Dataset
+    resolution: Resolution
+    task_set: TaskSet
+    selections: tuple[TaskSelection, TaskSelection]  # drawn as first minus second
+    percents: tuple[float, ...]
+    fdr: Fdr
+    models: tuple[str, ...]
+
+    def __post_init__(self):
+        if self.figure != Figure.selection_compare:
+            raise ValueError(f"selection-compare-figure: {self.figure} is not selection_compare")
+        if self.resolution != Resolution.roi:
+            raise ValueError(f"selection-compare-roi: resolution must be roi, got {self.resolution}")
+        if len(self.selections) != 2 or self.selections[0] == self.selections[1]:
+            raise ValueError(f"selection-compare-two: selections must be two distinct selections, got "
+                             f"{[str(s) for s in self.selections]}")
+        if self.fdr != Fdr.none:
+            raise ValueError(f"selection-compare-no-fdr: only fdr: none is implemented, got {self.fdr}")
+        _check_models_and_percents(self.models, self.percents)
+
+    @property
+    def sides(self) -> tuple[Config, Config]:
+        """The encoding Config each selection reads, in selections order."""
+        return tuple(Config(self.dataset, self.resolution, Aggregation.group, s, self.task_set, self.percents,
+                            self.fdr, self.models) for s in self.selections)
 
 
 DEFAULTS = {
@@ -130,6 +170,8 @@ OVERLAP_DEFAULTS = {
     "models": tuple(MODELS),
 }
 
+COMPARE_DEFAULTS = {k: DEFAULTS[k] for k in ("percents", "fdr", "models")}
+
 _ENUMS = {
     "figure": Figure,
     "dataset": Dataset,
@@ -141,9 +183,14 @@ _ENUMS = {
 }
 
 
-def load_config(path: str | Path) -> Config | OverlapConfig:
+def load_config(path: str | Path) -> Config | OverlapConfig | SelectionCompareConfig:
     raw = yaml.safe_load(Path(path).read_text()) or {}
-    cls, defaults = (OverlapConfig, OVERLAP_DEFAULTS) if "figure" in raw else (Config, DEFAULTS)
+    if "figure" not in raw:
+        cls, defaults = Config, DEFAULTS
+    elif raw["figure"] == Figure.selection_compare:
+        cls, defaults = SelectionCompareConfig, COMPARE_DEFAULTS
+    else:
+        cls, defaults = OverlapConfig, OVERLAP_DEFAULTS
     names = [f.name for f in fields(cls)]
     if unknown := sorted(set(raw) - set(names)):
         raise ValueError(f"known-keys: unknown keys {unknown}; known: {names}")
@@ -157,6 +204,12 @@ def load_config(path: str | Path) -> Config | OverlapConfig:
             values[name] = enum(values[name])
         except ValueError:
             raise ValueError(f"{name}: {values[name]!r} not in {[e.value for e in enum]}") from None
+    if "selections" in values:
+        try:
+            values["selections"] = tuple(TaskSelection(s) for s in values["selections"])
+        except ValueError:
+            raise ValueError(f"selections: {values['selections']!r} not all in {[e.value for e in TaskSelection]}") \
+                from None
     values["percents"] = tuple(float(p) for p in values["percents"])
     values["models"] = tuple(values["models"])
     if values.get("tasks") is not None:

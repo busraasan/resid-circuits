@@ -18,7 +18,7 @@ import matplotlib.pyplot as plt
 import pandas as pd
 import yaml
 
-from residcircuits import figures, manifest
+from residcircuits import figures, manifest, selcompare
 from residcircuits.config import Fdr, load_config
 from residcircuits.paths import load_paths
 from residcircuits.registry import TASKS
@@ -190,6 +190,14 @@ class PaperFigures(unittest.TestCase):
             with self.subTest(fid):
                 d = figures.describe(load_config(config), root)
                 self.assertEqual(self.records[fid]["description"], json.loads(json.dumps(dataclasses.asdict(d))))
+                if isinstance(d, selcompare.Description):
+                    csv = pd.read_csv(self.paths.results / "figures" / config.stem / f"{config.stem}.csv")
+                    self.assertEqual(sorted(csv.region.unique()), sorted(r for r, _ in d.regions))
+                    self.assertEqual(sorted(csv.pct.unique()), sorted(d.pcts))
+                    self.assertEqual(task_names(csv), set(d.tasks_drawn))
+                    self.assertEqual(int(csv.drop_duplicates(["unit_set", "region", "pct"]).p.notna().sum()),
+                                     d.n_tests)
+                    continue
                 if not isinstance(d, figures.Description):
                     continue  # overlap figures: tests/test_overlap.py checks what they drew
                 csv = pd.read_csv(self.paths.results / "figures" / config.stem / f"{config.stem}.csv")
@@ -207,7 +215,9 @@ class PaperFigures(unittest.TestCase):
     def test_every_paper_figure_passes_its_golden(self):
         for fid, record in self.records.items():
             with self.subTest(fid):
-                self.assertEqual(record["golden"]["status"], "PASS", record["golden"]["detail"])
+                compare = record["config"].get("figure") == "selection_compare"  # has no golden source
+                self.assertEqual(record["golden"]["status"], "NO_GOLDEN" if compare else "PASS",
+                                 record["golden"]["detail"])
                 self.assertEqual(record["golden"]["row"], fid[:2].upper().replace("S5", "C2"))
 
     def test_manifest_input_hashes_match_the_files(self):

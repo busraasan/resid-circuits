@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from residcircuits.config import Config, OverlapConfig, load_config
+from residcircuits.config import Config, OverlapConfig, SelectionCompareConfig, load_config
 from residcircuits.paths import load_paths
 from residcircuits.registry import MODELS, PERCENTS, TASKS, k_of
 
@@ -58,6 +58,22 @@ class InvalidConfigs(unittest.TestCase):
     def test_overlap_config_takes_no_dataset(self):
         self.assert_rejected("figure: overlap\ndataset: moth\n", "known-keys")
 
+    def test_selection_compare_needs_two_distinct_selections_roi_and_no_fdr(self):
+        head = "figure: selection_compare\ndataset: moth\ntask_set: lan\n"
+        self.assert_rejected(head + "resolution: roi\nselections: [ttest]\n", "selection-compare-two")
+        self.assert_rejected(head + "resolution: roi\nselections: [ttest, ttest]\n", "selection-compare-two")
+        self.assert_rejected(head + "resolution: roi\nselections: [ttest, attribution, ttest]\n",
+                             "selection-compare-two")
+        self.assert_rejected(head + "resolution: voxel\nselections: [ttest, attribution]\n", "selection-compare-roi")
+        self.assert_rejected(head + "resolution: roi\nselections: [ttest, attribution]\nfdr: bh\n",
+                             "selection-compare-no-fdr")
+        self.assert_rejected(head + "resolution: roi\nselections: [ttest, langloc]\n", "selections")
+        self.assert_rejected(head + "resolution: roi\n", "required-keys")
+
+    def test_overlap_config_cannot_be_a_selection_compare(self):
+        with self.assertRaisesRegex(ValueError, "overlap-figure"):
+            OverlapConfig("selection_compare", (1.0,), "none", ("gpt2-xl",))
+
     def test_direct_construction_is_validated(self):
         with self.assertRaisesRegex(ValueError, "ALLOWED_DATA"):
             Config("tuckute", "voxel", "group", "attribution", "lan", (0.0625,), "none", ("gpt2-xl",))
@@ -89,6 +105,15 @@ class Defaults(unittest.TestCase):
         self.assertEqual(cfg.percents, (0.03125, 0.0625, 1.0, 5.0))
         self.assertEqual(cfg.fdr, "none")
         self.assertEqual(cfg.models, tuple(MODELS))
+
+    def test_selection_compare_defaults_and_sides(self):
+        cfg = load_config(write_yaml("figure: selection_compare\ndataset: tuckute\nresolution: roi\ntask_set: lan\n"
+                                     "selections: [ttest, attribution]\n"))
+        self.assertIsInstance(cfg, SelectionCompareConfig)
+        self.assertEqual(cfg.percents, (0.03125, 0.0625, 0.125))
+        self.assertEqual(cfg.models, tuple(MODELS))
+        self.assertEqual([(c.task_selection, c.aggregation, c.dataset) for c in cfg.sides],
+                         [("ttest", "group", "tuckute"), ("attribution", "group", "tuckute")])
 
     def test_tasks_parse_to_a_tuple(self):
         cfg = load_config(write_yaml("dataset: moth\nresolution: roi\ntasks: [npi, wug]\n" + BASE))
@@ -124,7 +149,7 @@ class Registry(unittest.TestCase):
 class Files(unittest.TestCase):
     def test_every_config_loads(self):
         files = sorted((REPO / "configs").glob("*.yaml"))
-        self.assertEqual(len(files), 21)
+        self.assertEqual(len(files), 23)
         for f in files:
             with self.subTest(f.name):
                 load_config(f)

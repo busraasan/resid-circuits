@@ -8,7 +8,8 @@
 
 render writes <results>/figures/<config stem>/ with <stem>.png, .pdf, .csv (drawn cells and stars) and
 manifest.json. A config with all 8 sizes draws the size curve (S5); every other encoding config draws the region
-grid. An overlap config (`figure: overlap | chord`) draws unit-set overlap from the rankings (C5).
+grid. An overlap config (`figure: overlap | chord`) draws unit-set overlap from the rankings (C5). A
+`figure: selection_compare` config draws the task units' r under one selection minus another on the region grid.
 """
 
 import argparse
@@ -25,8 +26,9 @@ from pathlib import Path
 import pandas as pd
 import yaml
 
-from residcircuits import manifest, overlap, stats
-from residcircuits.config import Aggregation, Config, Dataset, Fdr, Figure, OverlapConfig, Resolution, load_config
+from residcircuits import manifest, overlap, selcompare, stats
+from residcircuits.config import (Aggregation, Config, Dataset, Fdr, Figure, OverlapConfig, Resolution,
+                                  SelectionCompareConfig, TaskSelection, load_config)
 from residcircuits.paths import Paths, load_paths
 from residcircuits.plots import overlap as overlap_plot
 from residcircuits.plots import region_grid, size_curve
@@ -120,11 +122,28 @@ def is_size_curve(config: Config) -> bool:
     return config.percents == PERCENTS
 
 
-def describe(config: Config | OverlapConfig, reference_results: Path,
-             results: stats.Results | None = None) -> Description | overlap.Description:
+AnyConfig = Config | OverlapConfig | SelectionCompareConfig
+AnyDescription = Description | overlap.Description | selcompare.Description
+
+
+def _compare_sides(config: SelectionCompareConfig, reference_results: Path) -> tuple[stats.Results, stats.Results]:
+    return tuple(stats.load(side, reference_results) for side in config.sides)
+
+
+def _describe_compare(config: SelectionCompareConfig, reference_results: Path,
+                      sides: tuple[stats.Results, stats.Results] | None = None) -> selcompare.Description:
+    first, second = sides or _compare_sides(config, reference_results)
+    regions = LAYOUTS[(config.dataset, config.resolution, Aggregation.group)].regions
+    return selcompare.describe(config, regions, [stats.results_dirs(c) for c in config.sides], first.cells,
+                               second.cells)
+
+
+def describe(config: AnyConfig, reference_results: Path, results: stats.Results | None = None) -> AnyDescription:
     """The figure the config draws from the results. Pass results to reuse a stats.load of the same config."""
     if isinstance(config, OverlapConfig):
         return overlap.describe(config, reference_results)
+    if isinstance(config, SelectionCompareConfig):
+        return _describe_compare(config, reference_results)
     results = results or stats.load(config, reference_results)
     cells = results.cells
     layout = LAYOUTS[(config.dataset, config.resolution, config.aggregation)]
@@ -162,14 +181,17 @@ class Drawing:
     inputs: tuple[Path, ...]
 
 
-def _items(d: Description) -> list[Item]:
+def _task_items(d: Description | selcompare.Description) -> list[Item]:
     prefix = f"task:{stats.PREFIX[d.task_set]}"
-    styles = task_styles([prefix + t for t in d.tasks_drawn])
-    items = [Item(LANGLOC, "Langloc units", BLUE)]
-    for s, (label, colour) in styles.items():
+    items = []
+    for s, (label, colour) in task_styles([prefix + t for t in d.tasks_drawn]).items():
         n = d.per_task_models[s.removeprefix(prefix)]
         items.append(Item(s, label + (f" (n={n})" if n < d.n_models else ""), colour))
-    return items + [Item(RANDOM, "Random units", GREY, "////")]
+    return items
+
+
+def _items(d: Description) -> list[Item]:
+    return [Item(LANGLOC, "Langloc units", BLUE)] + _task_items(d) + [Item(RANDOM, "Random units", GREY, "////")]
 
 
 def _legend_y(layout: Layout, n_items: int) -> tuple[float, float]:
@@ -194,10 +216,39 @@ def _render_overlap(config: OverlapConfig, reference_results: Path) -> Drawing:
     return Drawing(fig, source, tests, d, rankings.files)
 
 
-def render(config: Config | OverlapConfig, reference_results: Path) -> Drawing:
+SELECTION_LABEL = {TaskSelection.ttest: "t-test", TaskSelection.attribution: "attribution"}
+
+
+def _render_compare(config: SelectionCompareConfig, reference_results: Path) -> Drawing:
+    sides = _compare_sides(config, reference_results)
+    d = _describe_compare(config, reference_results, sides)
+    region_ids = [r for r, _ in d.regions]
+    deltas = selcompare.deltas(*(s.cells for s in sides))
+    deltas = deltas[deltas.region.isin(region_ids) & deltas.pct.isin(d.pcts)]
+    tests = selcompare.tests(deltas)
+    first, second = (SELECTION_LABEL[s] for s in config.selections)
+    layout = LAYOUTS[(config.dataset, config.resolution, Aggregation.group)]
+    items = _task_items(d)
+    full = d.n_models
+    note = (f"Bar: mean over LLMs of Δr = r({first} task units) − r({second} task units), paired by model, region "
+            f"and size; above 0 = {first} units predict the brain better. Error bar: 95% CI across LLMs. "
+            f"* p < .05, two-sided one-sample t of Δr vs 0 across LLMs, uncorrected; drawn on the side of the bar. "
+            f"n = LLMs with the task under both selections: {full} unless the legend gives (n=…).")
+    fig = region_grid.draw(deltas.rename(columns={"delta": "r"}), tests, items, list(d.regions), d.pcts,
+                           region_grid.signed, f"Δ encoding r\n({first} − {second})", layout.figsize,
+                           _legend_y(layout, len(items)), note)
+    source = deltas.rename(columns={"r_first": f"r_{config.selections[0]}", "r_second": f"r_{config.selections[1]}"})
+    source = source.merge(tests, on=["unit_set", "region", "pct"], how="left")
+    source = source.sort_values(["unit_set", "region", "pct", "model"]).reset_index(drop=True)
+    return Drawing(fig, source, tests, d, tuple(f for s in sides for f in s.files))
+
+
+def render(config: AnyConfig, reference_results: Path) -> Drawing:
     """Draw the figure describe(config) describes: its regions, tasks, sizes and star family, nothing else."""
     if isinstance(config, OverlapConfig):
         return _render_overlap(config, reference_results)
+    if isinstance(config, SelectionCompareConfig):
+        return _render_compare(config, reference_results)
     results = stats.load(config, reference_results)
     d = describe(config, reference_results, results)
     cells = results.cells
@@ -264,6 +315,8 @@ def _golden(stem: str, drawing: Drawing) -> dict:
     row = manifest.golden_row(stem)
     if isinstance(d, overlap.Description):
         return {"row": row} | _overlap_golden(manifest.load_golden(row), drawing)
+    if isinstance(d, selcompare.Description):
+        return {"row": row, "status": "NO_GOLDEN", "detail": "a selection comparison has no golden source"}
     cells = drawing.source[drawing.source.unit_set != TASK_MEAN][stats.CELL_COLUMNS]
     stars = None
     if d.layout == GRID and d.pcts == manifest.GOLDEN_STAR_PCTS:
@@ -352,8 +405,11 @@ def figure_inputs(reference_results: Path, repo: Path = manifest.REPO) -> list[P
     files = set()
     for config_path in load_registry(repo).values():
         config = load_config(config_path)
-        load = overlap.load if isinstance(config, OverlapConfig) else stats.load
-        files.update(load(config, reference_results).files)
+        if isinstance(config, SelectionCompareConfig):
+            files.update(f for side in _compare_sides(config, reference_results) for f in side.files)
+        else:
+            load = overlap.load if isinstance(config, OverlapConfig) else stats.load
+            files.update(load(config, reference_results).files)
     return sorted(files)
 
 
