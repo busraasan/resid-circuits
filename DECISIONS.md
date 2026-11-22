@@ -74,3 +74,11 @@ here.
   gpt2-large, gemma-2b, mistral-7b-v0.3 and llama-3.1-8b-instruct on B200, and the other six on rtx_pro_6000. New-code
   features on rtx_pro_6000 are bit-identical to the reference for those six. On B200 they differ in 0.67-2.7% of
   values and on H200 in 0.62-1.6%. The exceptions live in `registry.GPU_PINS`, keyed by (model, stage, part).
+- **Cross-hardware golden profile (operator decision).** GPU-type differences in the decimals are expected and
+  acceptable; there is no "right" GPU. `tools/check_goldens.py --profile cross-hardware` lets the r cells of the
+  encoding rows differ by at most 1e-2 absolute (worst single-cell drift measured across GPU types is about 1e-2,
+  figure-level cell means about 3.5e-3) and holds every other value to the strict check: star counts, statuses,
+  model counts, accuracies, t-test values and overlap fractions. It also prints each row's strict result. The
+  default profile stays strict at 1e-6. PR-11 passes when the cross-hardware profile passes on every row for all
+  10 models and `figures all` regenerates every figure. A star or status change is a finding, never absorbed. The
+  existing GPU pins stay, since they give bit-exact reruns where they apply; no new pins are added.

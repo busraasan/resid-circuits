@@ -32,7 +32,8 @@ class CheckGoldens(unittest.TestCase):
         self.assertEqual(sorted(status), ROWS)
         self.assertTrue(set(status.values()) <= {"PASS", "PENDING"}, res.stdout)
 
-    def test_changed_r_fails_and_names_the_cell(self):
+    def check_shifted_r(self, delta, *args):
+        """Run the checker on C3 of the reference results with one gpt2-large r moved by delta. -> (result, cell)."""
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "results"
             root.mkdir()
@@ -45,28 +46,47 @@ class CheckGoldens(unittest.TestCase):
                 rows = list(csv.reader(f))
             col = {name: i for i, name in enumerate(rows[0])}
             row = next(r for r in rows[1:] if r[col["selection"]] == "langloc_last" and float(r[col["pct"]]) == 0.03125)
-            row[col["r"]] = repr(float(row[col["r"]]) + 1e-5)
+            row[col["r"]] = repr(float(row[col["r"]]) + delta)
             with path.open("w", newline="") as f:
                 csv.writer(f).writerows(rows)
+            res = check("--results", str(root), "--rows", "C3", *args)
+        return res, ("moth_roi_sem", "cells", "gpt2-large", "langloc_last", row[col["roi"]], 0.03125)
 
-            res = check("--results", str(root), "--rows", "C3")
+    def test_changed_r_fails_and_names_the_cell(self):
+        res, cell = self.check_shifted_r(1e-5)
         self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
         self.assertIn("FAIL", res.stdout.splitlines()[0])
-        cell = ("moth_roi_sem", "cells", "gpt2-large", "langloc_last", row[col["roi"]], 0.03125)
         self.assertIn(f"mismatch {cell!r}", res.stdout)
 
-    def edited_golden(self, edit):
+    def test_cross_hardware_accepts_r_drift_below_1e_2_and_reports_strict(self):
+        res, _ = self.check_shifted_r(5e-3, "--profile", "cross-hardware")
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn("strict: 1 of", res.stdout)
+
+    def test_cross_hardware_fails_on_r_drift_above_1e_2(self):
+        res, cell = self.check_shifted_r(1e-1, "--profile", "cross-hardware")  # the cell averages it with others
+        self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+        self.assertIn(f"mismatch {cell!r}", res.stdout)
+
+    def edited_golden(self, edit, *args):
         """Run the checker on the reference results against a copy of C3.json changed by edit(doc)."""
         with tempfile.TemporaryDirectory() as tmp:
             doc = json.loads((GOLDEN / "C3.json").read_text())
             edit(doc["sources"]["moth_roi_sem"])
             (Path(tmp) / "C3.json").write_text(json.dumps(doc))
-            return check("--results", REFERENCE, "--golden", tmp, "--rows", "C3")
+            return check("--results", REFERENCE, "--golden", tmp, "--rows", "C3", *args)
 
     def test_changed_star_count_fails(self):
         def bump(src):
             src["stars"]["none"]["langloc_last"] += 1
         res = self.edited_golden(bump)
+        self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+        self.assertIn("mismatch ('moth_roi_sem', 'stars', 'none', 'langloc_last')", res.stdout)
+
+    def test_cross_hardware_fails_on_a_flipped_star(self):
+        def bump(src):
+            src["stars"]["none"]["langloc_last"] += 1
+        res = self.edited_golden(bump, "--profile", "cross-hardware")
         self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
         self.assertIn("mismatch ('moth_roi_sem', 'stars', 'none', 'langloc_last')", res.stdout)
 
