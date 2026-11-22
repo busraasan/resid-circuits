@@ -99,6 +99,11 @@ class DryRun(unittest.TestCase):
         for name, (_, script) in self.gpt2.items():
             self.assertEqual(directive(script, "gres"), pins.get(name, "gpu:1"), name)
 
+    def test_per_model_gpu_pin_overrides_the_stage_pin(self):
+        xl = dry_run("--model", "gpt2-xl")
+        self.assertEqual(directive(xl["features-moth"][1], "gres"), "gpu:rtx_pro_6000:1")
+        self.assertEqual(directive(xl["features-tuckute"][1], "gres"), "gpu:h200:1")
+
     def test_encoders_read_and_write_the_chain_root(self):
         _, script = self.gpt2["encode-moth_roi-lan-attribution"]
         line = next(s for s in script.splitlines() if "residcircuits.encode" in s)

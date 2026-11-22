@@ -70,3 +70,7 @@ here.
   results root, jobs 940940-940946.
 - **`residcircuits run` reproduces gpt2-large from weights.** The PR-9 chain (18 jobs, 941037-941054) passes every
   golden row for gpt2-large on its own outputs.
+- **Moth features are pinned per model.** The reference Moth features ran on two GPU types (jobs 698960-698968):
+  gpt2-large, gemma-2b, mistral-7b-v0.3 and llama-3.1-8b-instruct on B200, and the other six on rtx_pro_6000. New-code
+  features on rtx_pro_6000 are bit-identical to the reference for those six. On B200 they differ in 0.67-2.7% of
+  values and on H200 in 0.62-1.6%. The exceptions live in `registry.GPU_PINS`, keyed by (model, stage, part).

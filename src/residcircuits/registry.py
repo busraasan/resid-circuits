@@ -1,6 +1,6 @@
 """The 10 models of the release, the tasks of each task set and the unit-set sizes, as one table each."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 
 @dataclass(frozen=True)
@@ -72,3 +72,15 @@ RESOURCES: dict[tuple[str, str], Resources] = {
     ("encode", "moth_roi"): Resources("08:00:00", "120G"),
     ("encode", "moth_voxel"): Resources("12:00:00", "240G"),
 }
+
+# (model, stage, part) -> GPU type of that model's reference run, where it differs from the pin in RESOURCES.
+# Reference Moth features ran on rtx_pro_6000 for these models (jobs 698960-698968).
+GPU_PINS: dict[tuple[str, str, str], str] = {
+    (m, "features", "moth"): "rtx_pro_6000"
+    for m in ("gpt2-xl", "gemma-7b", "phi-3.5-mini-instruct", "llama-2-7b", "llama-2-13b", "falcon-7b")
+}
+
+
+def resources(model: str, stage: str, part: str) -> Resources:
+    res = RESOURCES[stage, part]
+    return replace(res, gpu=GPU_PINS.get((model, stage, part), res.gpu))

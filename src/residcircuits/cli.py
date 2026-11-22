@@ -29,7 +29,7 @@ from residcircuits.config import Aggregation, Config, Dataset, Resolution, TaskS
 from residcircuits.encode import out_dir
 from residcircuits.manifest import REPO, code_state, sha256
 from residcircuits.paths import Paths, load_paths
-from residcircuits.registry import MODELS, RESOURCES
+from residcircuits.registry import MODELS, resources
 
 STAGES = ("features", "select", "encode")
 PARTITION = "gpu"
@@ -57,7 +57,7 @@ SELECT_OF = {
 class Job:
     name: str  # unique within a model's chain
     stage: str
-    part: str  # with stage, the key into registry.RESOURCES
+    part: str  # with model and stage, the key into registry.resources
     commands: tuple[tuple[str, ...], ...]  # each is `python -m <module> <args>`
     needs: tuple[str, ...]  # jobs whose outputs this one reads
     outputs: tuple[str, ...]  # globs under the results root; each must match a file when the job ends
@@ -128,7 +128,7 @@ def run_paths(paths: Paths, root: Path) -> dict[str, str]:
 
 
 def sbatch_script(job: Job, model: str, root: Path) -> str:
-    res = RESOURCES[job.stage, job.part]
+    res = resources(model, job.stage, job.part)
     spec = root / "run" / model / f"{job.name}.json"
     m = MODELS[model]
     lines = [
@@ -158,7 +158,7 @@ def sbatch_script(job: Job, model: str, root: Path) -> str:
 def spec_of(job: Job, model: str, root: Path, jobs: dict[str, Job]) -> dict:
     """What a job's manifest records about it. inputs are the outputs of every job it needs, submitted or not."""
     return {"model": model, "hf_name": MODELS[model].hf_name, "prepend_bos": MODELS[model].prepend_bos,
-            "root": str(root), **asdict(job), "resources": asdict(RESOURCES[job.stage, job.part]),
+            "root": str(root), **asdict(job), "resources": asdict(resources(model, job.stage, job.part)),
             "inputs": [g for n in job.needs for g in jobs[n].outputs]}
 
 
