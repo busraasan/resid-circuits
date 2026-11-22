@@ -87,6 +87,26 @@ class Golden(unittest.TestCase):
                              (self.cells(0.5), {"langloc_last": 2})):
             self.assertEqual(manifest.compare_golden(self.DOC, "src", cells, stars, "none")["status"], "FAIL")
 
+    def test_cross_hardware_accepts_r_drift_below_1e_2_but_not_a_star_or_more_drift(self):
+        def status(r, stars={"langloc_last": 1}):
+            return manifest.compare_golden(self.DOC, "src", self.cells(r), stars, "none", profile="cross-hardware")
+        self.assertEqual(status(0.5 + 5e-3)["status"], "PASS")
+        self.assertIn("strict FAIL", status(0.5 + 5e-3)["detail"])
+        self.assertEqual(status(0.5 + 2e-2)["status"], "FAIL")
+        self.assertEqual(status(0.5, {"langloc_last": 2})["status"], "FAIL")
+        self.assertEqual(manifest.compare_golden(self.DOC, "src", self.cells(0.5 + 5e-3), None, "none")["status"],
+                         "FAIL")
+
+    def test_cross_hardware_overlap_tolerance_is_0_05(self):
+        doc = {"row": "C5", "tolerance_r": 1e-6, "sources": {manifest.OVERLAP_SOURCE: {
+            "status": "frozen", "unique": [[1.0, "npi", 40.0]]}}}
+
+        def status(share):
+            cells = pd.DataFrame([[1.0, "npi", share]], columns=["pct", "unit_set", "percent"])
+            return manifest.compare_golden(doc, manifest.OVERLAP_SOURCE, cells, None, "bh", table="unique",
+                                           profile="cross-hardware")["status"]
+        self.assertEqual((status(40.03), status(40.1)), ("PASS", "FAIL"))
+
     def test_no_golden_for_unknown_source_or_row(self):
         self.assertEqual(manifest.compare_golden(self.DOC, "other", self.cells(.5), None, "none")["status"],
                          "NO_GOLDEN")

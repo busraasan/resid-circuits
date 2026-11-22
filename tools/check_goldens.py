@@ -18,15 +18,11 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 import goldens_lib as G  # noqa: E402
+from residcircuits.manifest import PROFILES  # noqa: E402
 
 SHOW = 10
-# profile -> {(row kind, table): tolerance} for the continuous values it relaxes; every other value is held to the
-# golden's tolerance_r. Encoding cells are r; overlap cells are overlap fractions and its unique table chord shares.
-PROFILES = {
-    "strict": {},
-    "cross-hardware": {("encoding", "cells"): 1e-2, ("overlap", "cells"): 0.05, ("overlap", "unique"): 0.05},
-}
 
 
 def only_cells_of(flat, models):

@@ -3,6 +3,7 @@
     python -m residcircuits.figures describe <config.yaml>   what the figure will draw; renders nothing
     python -m residcircuits.figures render <config.yaml>     [--draft for a config not yet committed]
     python -m residcircuits.figures all                      every figure in paper/figures.yaml
+                                                             [--profile cross-hardware, as tools/check_goldens.py]
     python -m residcircuits.figures check                    orphan and stale figure folders
     python -m residcircuits.figures bundle <dir>             copy the results `all` and the golden check read
 
@@ -297,24 +298,25 @@ def figure_dir(paths: Paths, stem: str, draft: bool = False) -> Path:
     return paths.results / "figures" / (DRAFT if draft else "") / stem
 
 
-def _overlap_golden(doc: dict | None, drawing: Drawing) -> dict:
+def _overlap_golden(doc: dict | None, drawing: Drawing, profile: str) -> dict:
     """Bars: every fraction, and the star counts when the 4 golden sizes are drawn. Chord: the unique shares."""
     d, source = drawing.description, drawing.source
     if d.figure == Figure.chord:
         unique = source[source.measure == "unique"][["pct", "unit_set", "percent"]]
-        return manifest.compare_golden(doc, manifest.OVERLAP_SOURCE, unique, None, d.fdr, table="unique")
+        return manifest.compare_golden(doc, manifest.OVERLAP_SOURCE, unique, None, d.fdr, table="unique",
+                                       profile=profile)
     stars = None
     if d.pcts == manifest.OVERLAP_STAR_PCTS:
         stars = drawing.stars.groupby("unit_set").star.sum().astype(int).to_dict()
     return manifest.compare_golden(doc, manifest.OVERLAP_SOURCE, source[["model", "unit_set", "pct", "fraction"]],
-                                   stars, d.fdr)
+                                   stars, d.fdr, profile=profile)
 
 
-def _golden(stem: str, drawing: Drawing) -> dict:
+def _golden(stem: str, drawing: Drawing, profile: str) -> dict:
     d = drawing.description
     row = manifest.golden_row(stem)
     if isinstance(d, overlap.Description):
-        return {"row": row} | _overlap_golden(manifest.load_golden(row), drawing)
+        return {"row": row, "profile": profile} | _overlap_golden(manifest.load_golden(row), drawing, profile)
     if isinstance(d, selcompare.Description):
         return {"row": row, "status": "NO_GOLDEN", "detail": "a selection comparison has no golden source"}
     cells = drawing.source[drawing.source.unit_set != TASK_MEAN][stats.CELL_COLUMNS]
@@ -322,11 +324,11 @@ def _golden(stem: str, drawing: Drawing) -> dict:
     if d.layout == GRID and d.pcts == manifest.GOLDEN_STAR_PCTS:
         stars = drawing.stars.groupby("unit_set").star.sum().astype(int).to_dict()
     status = manifest.compare_golden(manifest.load_golden(row), manifest.GOLDEN_SOURCE.get(d.results_dirs[0]),
-                                     cells, stars, d.fdr)
-    return {"row": row} | status
+                                     cells, stars, d.fdr, profile=profile)
+    return {"row": row, "profile": profile} | status
 
 
-def write(config_path: Path, paths: Paths, *, draft: bool = False,
+def write(config_path: Path, paths: Paths, *, draft: bool = False, profile: str = "strict",
           repo: Path = manifest.REPO) -> tuple[dict, Description]:
     """Render a config into its figure folder; -> (the manifest written there, the figure's description).
 
@@ -362,7 +364,7 @@ def write(config_path: Path, paths: Paths, *, draft: bool = False,
         "description": _plain(asdict(drawing.description)),
         "code": manifest.code_state(),
         "inputs": [{"path": str(p), "sha256": manifest.sha256(p)} for p in drawing.inputs],
-        "golden": _golden(stem, drawing),
+        "golden": _golden(stem, drawing, profile),
         "rendered_at": datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
     }
     (out / "manifest.json").write_text(json.dumps(record, indent=1) + "\n")
@@ -422,7 +424,7 @@ def _bundle_cmd(args, paths) -> int:
 
 
 def _render_cmd(args, paths) -> int:
-    record, description = write(args.config, paths, draft=args.draft)
+    record, description = write(args.config, paths, draft=args.draft, profile=args.profile)
     print(description)
     print(f"golden {record['golden']['status']}: {record['golden']['detail']}")
     print(figure_dir(paths, record["figure"], args.draft))
@@ -437,7 +439,7 @@ def _all_cmd(args, paths) -> int:
         try:
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore")
-                record, _ = write(config, paths)
+                record, _ = write(config, paths, profile=args.profile)
             status, detail = record["golden"]["status"], record["golden"]["detail"]
             if record["config_dirty"]:
                 detail += " (config has uncommitted changes)"
@@ -463,17 +465,26 @@ def _describe_cmd(args, paths) -> int:
     return 0
 
 
+def add_profile(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--profile", choices=list(manifest.PROFILES), default="strict",
+                        help="golden check profile, as in tools/check_goldens.py; cross-hardware relaxes r cells to "
+                             "1e-2 and overlap values to 0.05, star counts stay exact")
+
+
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(prog="python -m residcircuits.figures", description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("render", help="render one config into <results>/figures/<stem>/")
     p.add_argument("config", type=Path)
     p.add_argument("--draft", action="store_true", help="render an uncommitted config into figures/_draft/")
+    add_profile(p)
     p.set_defaults(run=_render_cmd)
     p = sub.add_parser("describe", help="print what the config draws; renders nothing")
     p.add_argument("config", type=Path)
     p.set_defaults(run=_describe_cmd)
-    sub.add_parser("all", help="render every figure in paper/figures.yaml").set_defaults(run=_all_cmd)
+    p = sub.add_parser("all", help="render every figure in paper/figures.yaml")
+    add_profile(p)
+    p.set_defaults(run=_all_cmd)
     sub.add_parser("check", help="list orphan and stale figure folders").set_defaults(run=_check_cmd)
     p = sub.add_parser("bundle", help="copy every results file `all` and the golden check read into an empty dir")
     p.add_argument("dir", type=Path)

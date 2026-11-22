@@ -16,6 +16,13 @@ REPO = Path(__file__).resolve().parents[2]
 GOLDEN_STAR_PCTS = (0.03125, 0.0625, 0.125)  # the sizes golden star counts cover
 OVERLAP_SOURCE = "overlap_lan"  # the C5 golden source of the overlap and chord figures
 OVERLAP_STAR_PCTS = (0.03125, 0.0625, 1, 5)  # the sizes, and so the 32-test family, of its star counts
+# Golden check profile -> {(row kind, table): tolerance} for the continuous values it relaxes; every other value is
+# held to the golden's tolerance_r. Encoding cells are r; overlap cells are overlap fractions and its unique table
+# chord shares. Shared by tools/check_goldens.py and the figures' golden check (DECISIONS.md 2026-11-22).
+PROFILES = {
+    "strict": {},
+    "cross-hardware": {("encoding", "cells"): 1e-2, ("overlap", "cells"): 0.05, ("overlap", "unique"): 0.05},
+}
 
 # results directory (the first a config reads) -> golden source name, as golden/README.md lists them
 GOLDEN_SOURCE = {
@@ -80,18 +87,21 @@ def _key(values) -> tuple:
 
 
 def compare_golden(doc: dict | None, source: str | None, cells: pd.DataFrame, stars: dict[str, int] | None,
-                   fdr: str, table: str = "cells") -> dict:
+                   fdr: str, table: str = "cells", profile: str = "strict") -> dict:
     """{"status": PASS | FAIL | NO_GOLDEN, "detail"} for a figure's drawn values and star counts.
 
     doc is a golden/<row>.json. cells holds one drawn value per row: the last column is the value, the others are
     the key, in the column order of the golden source's `table` (for an encoding source, [model, unit_set, region,
     pct, r]). PASS: every value is in the golden table within its tolerance_r, and, when stars is given, the star
-    counts per unit set equal the golden's for fdr. stars=None skips the star comparison.
+    counts per unit set equal the golden's for fdr. stars=None skips the star comparison. A profile other than
+    strict lets the values differ by its tolerance for this table (PROFILES); star counts stay exact.
     """
     src = (doc or {}).get("sources", {}).get(source)
     if src is None or src.get("status") != "frozen":
         return {"status": "NO_GOLDEN", "detail": f"no frozen golden source {source!r}"}
-    tol = doc["tolerance_r"]
+    strict_tol = doc["tolerance_r"]
+    kind = "overlap" if source == OVERLAP_SOURCE else "encoding"
+    tol = PROFILES[profile].get((kind, table), strict_tol)
     golden = {_key(row[:-1]): row[-1] for row in src[table]}
     absent, worst = 0, 0.0
     for *key, value in cells.itertuples(index=False):
@@ -106,6 +116,8 @@ def compare_golden(doc: dict | None, source: str | None, cells: pd.DataFrame, st
     if worst > tol:
         problems.append(f"max |diff| {worst:.2g} > {tol:g}")
     detail = f"{doc['row']}/{source}: {len(cells)} {table}, max |diff| {worst:.2g}"
+    if tol != strict_tol:
+        detail += f" ({profile} tolerance {tol:g}; strict {'PASS' if worst <= strict_tol else 'FAIL'})"
     if stars is None:
         detail += ", stars not compared"
     elif stars != src["stars"][fdr]:
