@@ -87,3 +87,10 @@ here.
   default profile stays strict at 1e-6. PR-11 passes when the cross-hardware profile passes on every row for all
   10 models and `figures all` regenerates every figure. A star or status change is a finding, never absorbed. The
   existing GPU pins stay, since they give bit-exact reruns where they apply; no new pins are added.
+- **C4 vs C2 comparison figures (`c4_compare_{tuckute,moth}_roi`).** Each bar is the mean over models of
+  r(t-test task units) minus r(attribution task units) for one task, region and size, over the models that have the
+  task under both selections (they match for every Lan task: 10, or 9/9/7/9/6 for det-noun irreg., det-noun reg.,
+  det-adj-noun, NPI and wug). The star is a two-sided one-sample t of those deltas against 0, p < .05,
+  uncorrected (operator: no FDR for now). Langloc and random units are not drawn; the figure refuses to render when
+  their r differs between the two results by more than 1e-6 (measured: at most 1.9e-10, encoder rerun drift). No
+  golden covers these figures, so their manifests record NO_GOLDEN.

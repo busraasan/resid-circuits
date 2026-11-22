@@ -36,3 +36,6 @@ Most configs are encoding figures: a dataset, a resolution and a task set, drawn
 curve when they list all 8 sizes). A config with a `figure` key draws unit-set overlap from the rankings instead
 (C5). `figure: overlap` draws langloc vs each Lan task, one panel per size, with stars for overlap above random
 sets (`fdr: none | bh`). `figure: chord` draws every pair of sets at one size, with each set's unique share.
+`figure: selection_compare` draws, on the region grid, the task units' r under one selection minus the other
+(`selections: [ttest, attribution]`), paired per model, with stars for a mean difference that is not zero
+(two-sided paired t across models, uncorrected). It reads the two encoding results the C2 and C4 figures read.

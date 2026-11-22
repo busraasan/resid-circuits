@@ -7,6 +7,8 @@ c3_moth_voxel: configs/c3_moth_voxel.yaml
 c3_tuckute_roi: configs/c3_tuckute_roi.yaml
 c4_moth_roi: configs/c4_moth_roi.yaml
 c4_tuckute_roi: configs/c4_tuckute_roi.yaml
+c4_compare_moth_roi: configs/c4_compare_moth_roi.yaml
+c4_compare_tuckute_roi: configs/c4_compare_tuckute_roi.yaml
 c5_overlap: configs/c5_overlap.yaml
 c5_overlap_fdr: configs/c5_overlap_fdr.yaml
 c5_chord_1pct: configs/c5_chord_1pct.yaml

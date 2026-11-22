@@ -1,0 +1,5 @@
+figure: selection_compare
+dataset: tuckute
+resolution: roi
+task_set: lan
+selections: [ttest, attribution]  # drawn as first minus second
