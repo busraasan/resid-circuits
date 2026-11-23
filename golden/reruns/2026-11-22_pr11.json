@@ -1,0 +1,481 @@
+{
+ "run": "PR-11 Tier B rerun of all 10 models from weights",
+ "date": "2026-11-22",
+ "results_root": "/dais/u/basan/resid-circuits-results/pr11_e2e",
+ "submitted_from": "jobs ran at main commits 70fcd38 to a779487 (job manifests: 70fcd38 43, 7045764 57, 23cf228 6, db12dd8 22, a779487 52, none dirty). Between them src/ changed only in orchestration (cli.py, registry.py GPU pins, config.py) and figures; no feature, selection or encoder code.",
+ "checked_at": "8d1678b",
+ "commands": [
+  "python tools/check_goldens.py --results <results_root> --profile strict",
+  "python tools/check_goldens.py --results <results_root> --profile cross-hardware",
+  "PYTHONPATH=src python -m residcircuits.figures all --profile cross-hardware  (reference_results and results = <results_root>)"
+ ],
+ "verdict": "every row PASS cross-hardware; every figure PASS or NO_GOLDEN; no star count, FDR pass count, status, model count, accuracy or t-test value differs from the goldens",
+ "rows": {
+  "C2": {
+   "values": 15900,
+   "strict_differ": 422,
+   "max_abs_diff": 0.009597234050561995,
+   "differ_by_source": {
+    "moth_roi_lan": 175,
+    "tuckute_roi_lan": 239,
+    "moth_voxel_lan": 8
+   },
+   "differ_by_model": {
+    "gemma-7b": 368,
+    "llama-2-13b": 35,
+    "llama-3.1-8b-instruct": 19
+   },
+   "non_float_differ": [],
+   "strict": "FAIL",
+   "cross-hardware": "PASS"
+  },
+  "C3": {
+   "values": 8830,
+   "strict_differ": 0,
+   "max_abs_diff": 0.0,
+   "differ_by_source": {},
+   "differ_by_model": {},
+   "non_float_differ": [],
+   "strict": "PASS",
+   "cross-hardware": "PASS"
+  },
+  "C4": {
+   "values": 13720,
+   "strict_differ": 0,
+   "max_abs_diff": 0.0,
+   "differ_by_source": {},
+   "differ_by_model": {},
+   "non_float_differ": [],
+   "strict": "PASS",
+   "cross-hardware": "PASS"
+  },
+  "C5": {
+   "values": 356,
+   "strict_differ": 16,
+   "max_abs_diff": 0.01937984496124301,
+   "differ_by_source": {
+    "overlap_lan": 16
+   },
+   "differ_by_model": {
+    "gemma-7b": 5
+   },
+   "non_float_differ": [],
+   "strict": "FAIL",
+   "cross-hardware": "PASS"
+  },
+  "S1": {
+   "values": 6416,
+   "strict_differ": 0,
+   "max_abs_diff": 0.0,
+   "differ_by_source": {},
+   "differ_by_model": {},
+   "non_float_differ": [],
+   "strict": "PASS",
+   "cross-hardware": "PASS"
+  },
+  "S2": {
+   "values": 7176,
+   "strict_differ": 0,
+   "max_abs_diff": 0.0,
+   "differ_by_source": {},
+   "differ_by_model": {},
+   "non_float_differ": [],
+   "strict": "PASS",
+   "cross-hardware": "PASS"
+  },
+  "S3": {
+   "values": 7940,
+   "strict_differ": 241,
+   "max_abs_diff": 0.004885852238304667,
+   "differ_by_source": {
+    "tuckute_persubj": 241
+   },
+   "differ_by_model": {
+    "gemma-7b": 208,
+    "llama-2-13b": 22,
+    "llama-3.1-8b-instruct": 11
+   },
+   "non_float_differ": [],
+   "strict": "FAIL",
+   "cross-hardware": "PASS"
+  },
+  "S4": {
+   "values": 5780,
+   "strict_differ": 173,
+   "max_abs_diff": 0.009597234050561704,
+   "differ_by_source": {
+    "tuckute_wholebrain": 173
+   },
+   "differ_by_model": {
+    "gemma-7b": 151,
+    "llama-2-13b": 14,
+    "llama-3.1-8b-instruct": 8
+   },
+   "non_float_differ": [],
+   "strict": "FAIL",
+   "cross-hardware": "PASS"
+  },
+  "accuracies": {
+   "values": 1162,
+   "strict_differ": 0,
+   "max_abs_diff": 0.0,
+   "differ_by_source": {},
+   "differ_by_model": {},
+   "non_float_differ": [],
+   "strict": "PASS",
+   "cross-hardware": "PASS"
+  },
+  "ttest_selection": {
+   "values": 142,
+   "strict_differ": 0,
+   "max_abs_diff": 0.0,
+   "differ_by_source": {},
+   "differ_by_model": {},
+   "non_float_differ": [],
+   "strict": "PASS",
+   "cross-hardware": "PASS"
+  }
+ },
+ "figures_all": [
+  {
+   "figure": "c2_moth_roi",
+   "status": "PASS",
+   "detail": "C2/moth_roi_lan: 2160 cells, max |diff| 0.0074 (cross-hardware tolerance 0.01; strict FAIL), star counts equal over 9 sets"
+  },
+  {
+   "figure": "c2_moth_voxel",
+   "status": "PASS",
+   "detail": "C2/moth_voxel_lan: 2160 cells, max |diff| 0.0021 (cross-hardware tolerance 0.01; strict FAIL), star counts equal over 9 sets"
+  },
+  {
+   "figure": "c2_tuckute_roi",
+   "status": "PASS",
+   "detail": "C2/tuckute_roi_lan: 1890 cells, max |diff| 0.0096 (cross-hardware tolerance 0.01; strict FAIL), star counts equal over 9 sets"
+  },
+  {
+   "figure": "c3_moth_roi",
+   "status": "PASS",
+   "detail": "C3/moth_roi_sem: 1200 cells, max |diff| 2.9e-10 (cross-hardware tolerance 0.01; strict PASS), star counts equal over 4 sets"
+  },
+  {
+   "figure": "c3_moth_voxel",
+   "status": "PASS",
+   "detail": "C3/moth_voxel_sem: 1200 cells, max |diff| 3.3e-07 (cross-hardware tolerance 0.01; strict PASS), star counts equal over 4 sets"
+  },
+  {
+   "figure": "c3_tuckute_roi",
+   "status": "PASS",
+   "detail": "C3/tuckute_roi_sem: 1050 cells, max |diff| 7.4e-13 (cross-hardware tolerance 0.01; strict PASS), star counts equal over 4 sets"
+  },
+  {
+   "figure": "c4_moth_roi",
+   "status": "PASS",
+   "detail": "C4/moth_roi_ttest: 2160 cells, max |diff| 3.3e-11 (cross-hardware tolerance 0.01; strict PASS), star counts equal over 9 sets"
+  },
+  {
+   "figure": "c4_tuckute_roi",
+   "status": "PASS",
+   "detail": "C4/tuckute_roi_ttest: 1890 cells, max |diff| 4.9e-14 (cross-hardware tolerance 0.01; strict PASS), star counts equal over 9 sets"
+  },
+  {
+   "figure": "c4_compare_moth_roi",
+   "status": "NO_GOLDEN",
+   "detail": "a selection comparison has no golden source"
+  },
+  {
+   "figure": "c4_compare_tuckute_roi",
+   "status": "NO_GOLDEN",
+   "detail": "a selection comparison has no golden source"
+  },
+  {
+   "figure": "c5_overlap",
+   "status": "PASS",
+   "detail": "C5/overlap_lan: 320 cells, max |diff| 0.0012 (cross-hardware tolerance 0.05; strict FAIL), star counts equal over 8 sets"
+  },
+  {
+   "figure": "c5_overlap_fdr",
+   "status": "PASS",
+   "detail": "C5/overlap_lan: 320 cells, max |diff| 0.0012 (cross-hardware tolerance 0.05; strict FAIL), star counts equal over 8 sets"
+  },
+  {
+   "figure": "c5_chord_1pct",
+   "status": "PASS",
+   "detail": "C5/overlap_lan: 9 unique, max |diff| 0.019 (cross-hardware tolerance 0.05; strict FAIL), stars not compared"
+  },
+  {
+   "figure": "c5_chord_5pct",
+   "status": "PASS",
+   "detail": "C5/overlap_lan: 9 unique, max |diff| 0.0039 (cross-hardware tolerance 0.05; strict FAIL), stars not compared"
+  },
+  {
+   "figure": "s1_moth_roi",
+   "status": "PASS",
+   "detail": "S1/moth_roi_sem: 912 cells, max |diff| 1.2e-11 (cross-hardware tolerance 0.01; strict PASS), star counts equal over 7 sets"
+  },
+  {
+   "figure": "s1_tuckute_roi",
+   "status": "PASS",
+   "detail": "S1/tuckute_roi_sem: 798 cells, max |diff| 1.4e-13 (cross-hardware tolerance 0.01; strict PASS), star counts equal over 7 sets"
+  },
+  {
+   "figure": "s2_moth_roi",
+   "status": "PASS",
+   "detail": "S2/moth_roi_phys: 1128 cells, max |diff| 3.3e-11 (cross-hardware tolerance 0.01; strict PASS), star counts equal over 7 sets"
+  },
+  {
+   "figure": "s2_tuckute_roi",
+   "status": "PASS",
+   "detail": "S2/tuckute_roi_phys: 987 cells, max |diff| 4e-13 (cross-hardware tolerance 0.01; strict PASS), star counts equal over 7 sets"
+  },
+  {
+   "figure": "s3_tuckute_persubj",
+   "status": "PASS",
+   "detail": "S3/tuckute_persubj: 1890 cells, max |diff| 0.0043 (cross-hardware tolerance 0.01; strict FAIL), star counts equal over 9 sets"
+  },
+  {
+   "figure": "s4_tuckute_wholebrain",
+   "status": "PASS",
+   "detail": "S4/tuckute_wholebrain: 2160 cells, max |diff| 0.0096 (cross-hardware tolerance 0.01; strict FAIL), star counts equal over 9 sets"
+  },
+  {
+   "figure": "s5_moth_roi_allpct",
+   "status": "PASS",
+   "detail": "C2/moth_roi_lan: 160 cells, max |diff| 2.2e-12 (cross-hardware tolerance 0.01; strict PASS), stars not compared"
+  },
+  {
+   "figure": "s5_tuckute_roi_allpct",
+   "status": "PASS",
+   "detail": "C2/tuckute_roi_lan: 160 cells, max |diff| 4.3e-11 (cross-hardware tolerance 0.01; strict PASS), stars not compared"
+  }
+ ],
+ "gpu_hours": {
+  "rerun": {
+   "total_gpu_hours": 58.32,
+   "jobs": 180,
+   "stages": {
+    "attribution-lan": {
+     "jobs": 10,
+     "gpu_hours": 0.8,
+     "gpu_types": "h200"
+    },
+    "attribution-sem-tom-phys": {
+     "jobs": 10,
+     "gpu_hours": 3.18,
+     "gpu_types": "b200"
+    },
+    "encode-moth_roi-lan-attribution": {
+     "jobs": 10,
+     "gpu_hours": 15.1,
+     "gpu_types": "b200, h200, rtx_pro_6000"
+    },
+    "encode-moth_roi-lan-ttest": {
+     "jobs": 10,
+     "gpu_hours": 12.22,
+     "gpu_types": "b200, h200"
+    },
+    "encode-moth_roi-phys-attribution": {
+     "jobs": 10,
+     "gpu_hours": 8.28,
+     "gpu_types": "b200, rtx_pro_6000"
+    },
+    "encode-moth_roi-sem-attribution": {
+     "jobs": 10,
+     "gpu_hours": 12.12,
+     "gpu_types": "b200, h200, rtx_pro_6000"
+    },
+    "encode-moth_voxel-lan-attribution": {
+     "jobs": 10,
+     "gpu_hours": 2.31,
+     "gpu_types": "b200, h200, rtx_pro_6000"
+    },
+    "encode-moth_voxel-sem-attribution": {
+     "jobs": 10,
+     "gpu_hours": 1.24,
+     "gpu_types": "b200, h200"
+    },
+    "encode-tuckute-lan-attribution": {
+     "jobs": 10,
+     "gpu_hours": 0.38,
+     "gpu_types": "b200, rtx_pro_6000"
+    },
+    "encode-tuckute-lan-ttest": {
+     "jobs": 10,
+     "gpu_hours": 0.33,
+     "gpu_types": "b200, h200, rtx_pro_6000"
+    },
+    "encode-tuckute-phys-attribution": {
+     "jobs": 10,
+     "gpu_hours": 0.26,
+     "gpu_types": "b200, rtx_pro_6000"
+    },
+    "encode-tuckute-sem-attribution": {
+     "jobs": 10,
+     "gpu_hours": 0.25,
+     "gpu_types": "b200, h200"
+    },
+    "encode-tuckute_persubj-lan-attribution": {
+     "jobs": 10,
+     "gpu_hours": 0.62,
+     "gpu_types": "b200, h200, rtx_pro_6000"
+    },
+    "encode-tuckute_wholebrain-lan-attribution": {
+     "jobs": 10,
+     "gpu_hours": 0.46,
+     "gpu_types": "b200, rtx_pro_6000"
+    },
+    "features-moth": {
+     "jobs": 10,
+     "gpu_hours": 0.13,
+     "gpu_types": "b200, rtx_pro_6000"
+    },
+    "features-tuckute": {
+     "jobs": 10,
+     "gpu_hours": 0.2,
+     "gpu_types": "h200"
+    },
+    "langloc": {
+     "jobs": 10,
+     "gpu_hours": 0.11,
+     "gpu_types": "h200"
+    },
+    "ttest-lan": {
+     "jobs": 10,
+     "gpu_hours": 0.33,
+     "gpu_types": "b200"
+    }
+   }
+  },
+  "overhead": {
+   "total_gpu_hours": 0.61,
+   "jobs": 33,
+   "stages": {
+    "cancelled: encode-moth_roi-lan-attribution": {
+     "jobs": 1,
+     "gpu_hours": 0.09,
+     "gpu_types": "b200"
+    },
+    "cancelled: encode-moth_voxel-lan-attribution": {
+     "jobs": 1,
+     "gpu_hours": 0.09,
+     "gpu_types": "b200"
+    },
+    "cancelled: encode-tuckute_persubj-lan-attribution": {
+     "jobs": 1,
+     "gpu_hours": 0.03,
+     "gpu_types": "h200"
+    },
+    "cancelled: encode-tuckute_wholebrain-lan-attribution": {
+     "jobs": 1,
+     "gpu_hours": 0.02,
+     "gpu_types": "b200"
+    },
+    "completed: features-moth": {
+     "jobs": 6,
+     "gpu_hours": 0.13,
+     "gpu_types": "b200"
+    },
+    "completed: features-tuckute": {
+     "jobs": 6,
+     "gpu_hours": 0.15,
+     "gpu_types": "h200"
+    },
+    "trial: GPU-type trial": {
+     "jobs": 17,
+     "gpu_hours": 0.1,
+     "gpu_types": "?, h200, rtx_pro_6000"
+    }
+   }
+  },
+  "reference": {
+   "total_gpu_hours": 53.15,
+   "jobs": 169,
+   "stages": {
+    "alk (features-tuckute + langloc + attribution-lan (one job))": {
+     "jobs": 10,
+     "gpu_hours": 0.98,
+     "gpu_types": "h200"
+    },
+    "alk_enc_ag (encode-tuckute_persubj (AngG))": {
+     "jobs": 10,
+     "gpu_hours": 0.37,
+     "gpu_types": "b200"
+    },
+    "alk_enc_ps (encode-tuckute_persubj)": {
+     "jobs": 20,
+     "gpu_hours": 0.35,
+     "gpu_types": "b200, h200"
+    },
+    "alk_enc_wb (encode-tuckute_wholebrain)": {
+     "jobs": 10,
+     "gpu_hours": 0.31,
+     "gpu_types": "h200"
+    },
+    "alkbos (attribution-lan (BOS rerun))": {
+     "jobs": 6,
+     "gpu_hours": 0.66,
+     "gpu_types": "b200, h200"
+    },
+    "alkenc (encode-tuckute-lan-attribution)": {
+     "jobs": 14,
+     "gpu_hours": 0.42,
+     "gpu_types": "b200, h200"
+    },
+    "alkmenc (encode-moth_roi-lan-attribution)": {
+     "jobs": 10,
+     "gpu_hours": 13.23,
+     "gpu_types": "b200, h200"
+    },
+    "alkmoth (features-moth)": {
+     "jobs": 9,
+     "gpu_hours": 0.1,
+     "gpu_types": "b200, rtx_pro_6000"
+    },
+    "encphys (encode-{tuckute,moth_roi}-phys)": {
+     "jobs": 10,
+     "gpu_hours": 7.11,
+     "gpu_types": "b200"
+    },
+    "encsem (encode-{tuckute,moth_roi}-sem)": {
+     "jobs": 10,
+     "gpu_hours": 10.64,
+     "gpu_types": "b200, h200"
+    },
+    "phys (attribution-phys)": {
+     "jobs": 10,
+     "gpu_hours": 1.38,
+     "gpu_types": "b200"
+    },
+    "sem (attribution-sem-tom)": {
+     "jobs": 10,
+     "gpu_hours": 1.91,
+     "gpu_types": "b200"
+    },
+    "ttmoth (encode-moth_roi-lan-ttest)": {
+     "jobs": 10,
+     "gpu_hours": 12.15,
+     "gpu_types": "b200"
+    },
+    "ttsel (ttest-lan + encode-tuckute-lan-ttest)": {
+     "jobs": 10,
+     "gpu_hours": 0.59,
+     "gpu_types": "b200"
+    },
+    "voxlan8 (encode-moth_voxel-lan)": {
+     "jobs": 10,
+     "gpu_hours": 1.57,
+     "gpu_types": "b200"
+    },
+    "voxsem (encode-moth_voxel-sem)": {
+     "jobs": 10,
+     "gpu_hours": 1.38,
+     "gpu_types": "b200"
+    }
+   }
+  }
+ },
+ "slurm": {
+  "rerun_jobs": "947240-947906 (rc_*, logs under <results_root>/logs)",
+  "gpu_type_trials": "gate_* jobs into pr11_gate_h200, pr11_gate_rtx, pr11_gate_attr_b200",
+  "reference_jobs": "alk_exact/logs: alk, alkbos, alkmoth, alkenc, alkmenc, sem, encsem, phys, encphys, ttsel, ttmoth, voxlan8, voxsem, alk_enc_ps, alk_enc_ag, alk_enc_wb"
+ }
+}

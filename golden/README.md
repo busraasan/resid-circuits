@@ -71,3 +71,11 @@ pending because their SLURM jobs were still running: `moth_roi_ttest` (C4), `tuc
 
 Floats match within `tolerance_r` (1e-6). Two GPU runs of the same encoder differ by at most 4.1e-10 in r. Counts,
 flags and statuses must match exactly. A missing or extra cell is a failure.
+
+## Rerun records
+
+`reruns/` holds one JSON per full rerun of the pipeline checked against these goldens. Each records the results
+root, the commits the jobs ran at, every row's status under the strict and cross-hardware profiles with how many
+values differ and the largest |diff|, the `figures all` status of each figure, and the GPU-hours from `sacct`.
+`2026-11-22_pr11.json` is the PR-11 rerun of all 10 models: every row passes cross-hardware, and no star count,
+FDR pass count, status, model count, accuracy or t-test value differs.
